@@ -1,0 +1,13 @@
+const a = require("node:assert"), L = require("./logic.js");
+for (let seed = 0; seed < 3000; seed++) {
+  const n = 1 + seed % 12, c = L.clean({ ...L.DEFAULTS, seed: seed * 1431655, rounds: 1 + seed % 24, perRound: n, cats: [...L.PRESETS.slice(0, n), "Typisch Jürgen 🎄 <b>"], ownJokers: ["Mit links"] });
+  const d = L.decode(L.encode(c)); a.deepEqual(d, c); const p = L.plan(d); a.deepEqual(p, L.plan(c));
+  a.equal(p.length, c.rounds); a.equal(new Set(p.map(x => x.letter)).size, c.rounds);
+  for (const r of p) { a.equal(new Set(r.cats).size, c.perRound); a.ok(!/[QXY]/.test(r.letter)); }
+}
+const P = { cats: ["a", "b"], joker: null, golden: -1 };
+a.equal(L.roundPoints(P, [5, 20], true), 25); a.equal(L.roundPoints({ ...P, joker: 0 }, [5, 20]), 50);
+a.equal(L.roundPoints({ ...P, joker: 1, golden: 1 }, [5, 20]), 45); a.equal(L.roundPoints({ ...P, joker: 4 }, [5, 20], true), 35);
+a.deepEqual(L.ranking([{ p: 5 }, { p: 9 }, { p: 9 }]).map(x => x.rank), [1, 1, 3]);
+for (const bad of ["", "abc", "W10", "%%%", btoa("[1]"), btoa("[2,3]")]) a.equal(L.decode(bad), null);
+console.log("ok");
