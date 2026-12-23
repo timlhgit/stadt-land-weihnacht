@@ -15,6 +15,8 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}body{-webkit-user
 [data-scene=door] .village{transform:scale(1.18) translateY(17%)}
 [data-scene=dim] #scene::after{opacity:.86}[data-scene=dim] .village{transform:translateY(45%)}[data-scene=dim] .moon{transform:translateY(-34vh)}
 .hotbody #scene::after{background:#4b1230;opacity:.9}
+/* Der unterste Rand hat auf dunklen Seiten immer genau die Farbe der Fußleiste, egal welche Ebene Safari dort zeigt */
+#scene::before{content:"";position:absolute;z-index:2;left:0;right:0;bottom:0;height:34%;background:linear-gradient(#0f183800,var(--night) 45%);opacity:0;transition:opacity .3s}[data-scene=dim] #scene::before{opacity:1}
 /* Grundgerüst */
 #app,#ghost{position:fixed;top:0;left:0;right:0;max-width:520px;margin:0 auto;height:var(--vh,100dvh);transform:translateY(var(--vt,0))}#ghost{pointer-events:none}#ghost:empty{display:none}
 .screen{position:absolute;inset:0;display:flex;flex-direction:column}.body{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:12px 20px 28px;display:flex;flex-direction:column;gap:16px;scrollbar-width:none}.body::-webkit-scrollbar{display:none}.body>*{flex-shrink:0}.screen>.body:first-child{padding-top:max(16px,env(safe-area-inset-top))}
@@ -44,7 +46,7 @@ label.f{display:flex;flex-direction:column;gap:7px;font-weight:700}.row{display:
 .screen>.top{padding:max(10px,env(safe-area-inset-top)) 16px 10px 20px;flex:none;z-index:2;transition:background .2s,box-shadow .2s}.scrolled>.top{background:#141e45;box-shadow:0 1px 0 #ffffff1c,0 8px 24px #0a102855}.top.nav{display:grid;grid-template-columns:48px 1fr 48px;padding-left:12px;padding-right:12px;text-align:center}.top.nav>:first-child{margin:0}.top.nav h2{font-size:22px}
 .pill{background:var(--navy);border-radius:99px;padding:8px 15px;font-weight:700;color:var(--gold)}
 .icon{width:48px;height:48px;padding:0;border-radius:50%;background:var(--navy);display:grid;place-items:center;flex:none}.icon svg{width:22px;height:22px;stroke:#fff;stroke-width:2.4;stroke-linecap:round;fill:none}
-.foot{flex:none;padding:14px 20px max(16px,env(safe-area-inset-bottom));background:#141e45;box-shadow:0 -1px 0 #ffffff1c,0 -10px 30px #0a102866;display:flex;flex-direction:column;gap:10px;z-index:2}.foot{position:relative}.foot::after{content:"";position:absolute;top:100%;left:0;right:0;height:240px;background:inherit}.foot.clear{background:none;box-shadow:none}.foot .main,.foot .second{margin-bottom:5px}
+.foot{flex:none;padding:14px 20px max(16px,env(safe-area-inset-bottom));background:var(--night);box-shadow:0 -1px 0 #ffffff1c,0 -10px 30px #0a102866;display:flex;flex-direction:column;gap:10px;z-index:2}.foot{position:relative}.foot::after{content:"";position:absolute;top:100%;left:0;right:0;height:240px;background:inherit}.foot.clear{background:none;box-shadow:none}.foot .main,.foot .second{margin-bottom:5px}
 .kb .foot{padding:8px 14px 10px}.kb .foot .main{min-height:46px;font-size:17px;border-radius:15px}.kb .dots{display:none}
 .dots{display:flex;gap:6px}.dots i{flex:1;height:6px;border-radius:9px;background:#34427a;transition:background .25s}.dots .f{background:var(--gold)}
 /* Einrichten */
