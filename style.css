@@ -18,8 +18,9 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}body{-webkit-user
 /* Grundgerüst */
 #app,#ghost{position:fixed;top:0;left:0;right:0;max-width:520px;margin:0 auto;height:var(--vh,100dvh);transform:translateY(var(--vt,0))}#ghost{pointer-events:none}#ghost:empty{display:none}
 .screen{position:absolute;inset:0;display:flex;flex-direction:column}.body{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:12px 20px 28px;display:flex;flex-direction:column;gap:16px;scrollbar-width:none}.body::-webkit-scrollbar{display:none}.body>*{flex-shrink:0}.screen>.body:first-child{padding-top:max(16px,env(safe-area-inset-top))}
-.in-fwd{animation:inF .32s var(--out)}.out-fwd{animation:outF .32s var(--out) forwards}.in-back{animation:inB .32s var(--out)}.out-back{animation:outB .32s var(--out) forwards}
-@keyframes inF{from{transform:translateX(100%)}}@keyframes outF{to{transform:translateX(-32%);opacity:0}}@keyframes inB{from{transform:translateX(-32%);opacity:0}}@keyframes outB{to{transform:translateX(100%)}}
+/* Erst blendet die alte Seite aus, dann gleitet die neue herein: nie liegen beide lesbar übereinander */
+.out-fwd,.out-back{animation:out .1s linear forwards}.in-fwd{animation:inF .3s .09s var(--out) backwards}.in-back{animation:inB .3s .09s var(--out) backwards}
+@keyframes out{to{opacity:0}}@keyframes inF{from{transform:translateX(56px);opacity:0}}@keyframes inB{from{transform:translateX(-56px);opacity:0}}
 @keyframes in{from{opacity:0;translate:0 18px}}
 h1,h2{font-family:var(--serif);font-weight:400;line-height:1.08;margin:0;text-wrap:balance;overflow-wrap:anywhere}
 h1{font-size:clamp(33px,9.500vw,42px)}h2{font-size:25px}p{margin:0;overflow-wrap:anywhere;text-wrap:pretty}

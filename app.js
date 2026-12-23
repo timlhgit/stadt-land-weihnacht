@@ -259,7 +259,7 @@ function share() {
   live = con.upd;
 }
 function lobby() {
-  const con = connLine(), inp = h("input", { type: "text", maxlength: 24, autocomplete: "given-name", value: g.name });
+  const con = connLine(), inp = h("input", { type: "text", maxlength: 24, autocomplete: "given-name", value: g.name, oninput: e => { g.name = e.target.value.trim(); store.set("name", g.name); save(); } });
   const pickAv = AVATARS.map((x, i) => btn("", avatar(i), () => { g.av = i; store.set("av", i); save(); pickAv.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); }, { "aria-label": x[0], "aria-pressed": String(i === g.av) }));
   scene("dim"); show(h("h1", { class: "center", style: "margin-top:10px" }, cfg.title), h("p", { class: "dim center" }, `${cfg.rounds} Runden, je ${cfg.perRound} ${cfg.perRound === 1 ? "Kategorie" : "Kategorien"}`),
     h("form", { class: "paper", id: "join", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || AVATARS[g.av][0]; store.set("name", g.name); store.set("last", { c: code, t: Date.now() }); inp.blur(); to("door"); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("div", { class: "f", role: "group", "aria-label": "Figur wählen" }, h("b", null, "Wer bist du heute?"), h("div", { class: "avs" }, pickAv))), con, foot(h("button", { class: "main", form: "join" }, "Mitspielen")));
@@ -471,9 +471,7 @@ if (vv) { vv.addEventListener("resize", fitView); vv.addEventListener("scroll", 
 document.addEventListener("focusin", e => { if (document.body.classList.contains("kb") && e.target.closest(".body")) e.target.scrollIntoView({ block: "center", behavior: "smooth" }); });
 document.addEventListener("click", e => { if (e.target.closest("button,.check") && navigator.vibrate && !store.get("still", false)) navigator.vibrate(8); });
 if ("serviceWorker" in navigator) {
-  // Neue Version automatisch übernehmen, aber nie mitten im Schreiben.
-  const had = !!navigator.serviceWorker.controller; let done = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !done && !(g && g.phase === "write")) { done = true; location.reload(); } });
+  // Eine neue Version gilt ab dem nächsten Öffnen. Nie von selbst neu laden, sonst springt die Seite beim Tippen.
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
 }
 boot();
