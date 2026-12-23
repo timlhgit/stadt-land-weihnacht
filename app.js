@@ -17,6 +17,8 @@ function h(tag, props, ...kids) {
   e.append(...kids.flat(9).filter(x => x != null && x !== false)); return e;
 }
 const btn = (cls, label, onclick, more) => h("button", { type: "button", class: cls, onclick, ...more }, label);
+// Nur bei echter Änderung schreiben: Safari verschluckt sonst einen Tipp, der gerade auf dem Knopf liegt.
+const put = (e, t) => { if (e.textContent !== String(t)) e.textContent = t; };
 let live = null, net = null, peers = {}, golden = false, wantSetup = false, timer = 0, code = "", cfg = null, rounds = [], g = null;
 const scene = n => { document.body.dataset.scene = n; };
 // Nur feste, eigene Grafiken. Eingesetzt werden ausschließlich Zahlen und feste Farben.
@@ -204,7 +206,7 @@ setInterval(() => { if (g && !document.hidden) { tell(); if (live) live(); if (s
 const names = l => l.length > 1 ? l.slice(0, -1).join(", ") + " und " + l.at(-1) : l[0] || "";
 function connLine() {
   const e = h("p", { class: "conn", role: "status" });
-  e.upd = () => { const on = net && net.online(), m = mates(); e.className = "conn" + (on ? " on" : ""); e.textContent = !on ? "Nicht verbunden. Stopp und Punkte bitte ansagen." : m.length ? "Live dabei: " + names(m.map(p => p.n)) : "Live verbunden. Noch ist niemand sonst dabei."; }; e.upd(); return e;
+  e.upd = () => { const on = net && net.online(), m = mates(); e.className = "conn" + (on ? " on" : ""); put(e, !on ? "Nicht verbunden. Stopp und Punkte bitte ansagen." : m.length ? "Live dabei: " + names(m.map(p => p.n)) : "Live verbunden. Noch ist niemand sonst dabei."); }; e.upd(); return e;
 }
 function render() { if (sheet && sheet.kind === "ask") closeSheet(); ({ share, lobby, door, pick, write, score, final, award, race })[g.phase](); }
 const top = () => h("div", { class: "top" }, h("span", { class: "num" }, `Runde ${g.cur + 1} von ${cfg.rounds}`), h("span", { class: "pill num", "aria-label": `Deine Punkte: ${total()}` }, String(total())), iconBtn("menu", "Menü", menu));
@@ -245,8 +247,8 @@ function door() {
   scene("door"); show(top(), h("div", { class: "lights", "aria-hidden": "true" }, wires), jokerCard(p),
     note, con, h("div", { class: "grow" }), doorBox(leaf));
   live = () => {
-    const w = late(), picking = mates().find(q => q.ph === "pick" && q.cur === g.cur); con.upd(); app.querySelector(".pill").textContent = total();
-    note.textContent = !mates().length ? "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig." : picking ? `${picking.n} tippt gerade den Buchstaben ein.` : w.length ? `Wir warten noch auf ${names(w)}.` : "Alle bereit! Einer tippt aufs Türchen, dann geht es bei allen los.";
+    const w = late(), picking = mates().find(q => q.ph === "pick" && q.cur === g.cur); con.upd(); put(app.querySelector(".pill"), total());
+    put(note, !mates().length ? "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig." : picking ? `${picking.n} tippt gerade den Buchstaben ein.` : w.length ? `Wir warten noch auf ${names(w)}.` : "Alle bereit! Einer tippt aufs Türchen, dann geht es bei allen los.");
   }; live();
 }
 function pick() {
@@ -275,7 +277,7 @@ function write() {
     if (left <= 0) { clearInterval(timer); sound(1); if (document.activeElement) document.activeElement.blur(); p.cats.forEach((_, i) => { if (!(x.a[i] || "").trim()) x.s[i] = 0; }); x.f = true; suggestFor(g.cur); const mt = document.getElementById("mt"); if (mt) mt.textContent = ""; return to("score"); }
     const f = Math.min(1, left / full), s = Math.ceil(Math.min(left, full) / 1000);
     wax.style.clipPath = `inset(0 ${(1 - f) * 100}% 0 0 round 7px)`; fl.style.left = f * 100 + "%"; t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    const mt = document.getElementById("mt"); if (mt) mt.textContent = "Noch " + t.textContent; bar.classList.toggle("hot", left <= 10000); document.body.classList.toggle("hotbody", left <= 10000); if (left <= 10000) { stop.disabled = true; if (g.by) stop.textContent = `${g.by} hat gestoppt!`; }
+    const mt = document.getElementById("mt"); if (mt) mt.textContent = "Noch " + t.textContent; bar.classList.toggle("hot", left <= 10000); document.body.classList.toggle("hotbody", left <= 10000); if (left <= 10000) { stop.disabled = true; if (g.by) put(stop, `${g.by} hat gestoppt!`); }
   }
   tick(); if (g.phase === "write") { timer = setInterval(tick, 150); awake(); }
 }
@@ -283,8 +285,8 @@ function score() {
   const p = rounds[g.cur], x = rd(g.cur), vals = [0, ...cfg.points], sum = h("p", { class: "num center", "aria-live": "polite" }), next = btn("main", "", done);
   function upd() {
     const open = p.cats.filter((_, i) => x.s[i] == null).length; next.disabled = open > 0;
-    next.textContent = open ? `Noch ${open} ${open === 1 ? "Antwort" : "Antworten"} bewerten` : g.cur + 1 < cfg.rounds ? "Weiter zur nächsten Runde" : "Zum Endstand";
-    sum.textContent = `Diese Runde: ${roundPoints(p, x.s, x.b)} Punkte`;
+    put(next, open ? `Noch ${open} ${open === 1 ? "Antwort" : "Antworten"} bewerten` : g.cur + 1 < cfg.rounds ? "Weiter zur nächsten Runde" : "Zum Endstand");
+    put(sum, `Diese Runde: ${roundPoints(p, x.s, x.b)} Punkte`);
   }
   function done() { x.done = true; const n = rounds.findIndex((_, i) => i > g.cur && !(g.r[i] && g.r[i].done)); if (n > 0 && !g.over) { g.cur = n; to("door"); } else to("final"); }
   const cards = [], lead = h("p", { class: "dim" }), manual = `Lest reihum vor. ${cfg.points[0]}: jemand hat dasselbe. ${cfg.points[1]}: andere haben etwas anderes. ${cfg.points[2]}: nur du hast etwas.`;
@@ -293,14 +295,14 @@ function score() {
     p.cats.map((c, i) => {
       const b = vals.map((v, k) => btn("num", String(v), () => { x.s[i] = v; (x.m = x.m || {})[i] = true; save(); mark(); upd(); tellSoon(); }, { "aria-label": `${v} Punkte für ${c}` }));
       const mark = () => b.forEach((e, k) => e.setAttribute("aria-pressed", String(x.s[i] === vals[k]))); mark();
-      const a = (x.a[i] || "").trim(), oth = h("div", { class: "oth" });
-      cards.push(() => { mark(); oth.replaceChildren(...Object.values(peers).filter(q => q.r[g.cur]).map(q => { const v = q.r[g.cur].a[i], bad = v && !valid(q, g.cur, i); return h("p", { class: bad ? "bad" : null }, h("b", null, q.n + ": "), v || "–", bad && " (zählt nicht)"); })); });
+      const a = (x.a[i] || "").trim(), oth = h("div", { class: "oth" }); let seen = "";
+      cards.push(() => { mark(); const sig = JSON.stringify(Object.values(peers).map(q => [q.n, valid(q, g.cur, i), q.r[g.cur] && q.r[g.cur].a[i]])); if (sig === seen) return; seen = sig; oth.replaceChildren(...Object.values(peers).filter(q => q.r[g.cur]).map(q => { const v = q.r[g.cur].a[i], bad = v && !valid(q, g.cur, i); return h("p", { class: bad ? "bad" : null }, h("b", null, q.n + ": "), v || "–", bad && " (zählt nicht)"); })); });
       return h("div", { class: "paper score" }, h("span", { class: "dim small" }, i === p.golden && h("span", { class: "star" }, "★ zählt doppelt: "), c), a ? h("q", null, a) : h("span", { class: "none" }, "Nichts geschrieben"), oth, h("div", { class: "pts" }, b));
     }),
     p.joker === 4 && h("label", { class: "paper check", style: "flex-direction:row" }, h("input", { type: "checkbox", checked: x.b, onchange: e => { x.b = e.target.checked; save(); upd(); } }), "Ich habe gesungen: 10 Punkte extra"), h("div", { class: "foot" }, sum, next));
   live = () => {
     cards.forEach(f => f()); upd(); const some = Object.values(peers).some(q => q.r[g.cur]), w = mates().filter(q => q.ph === "write" && q.cur === g.cur).map(q => q.n);
-    lead.textContent = some ? "Die Punkte sind schon ausgerechnet. Zählt deine Antwort nicht, tippe bei dir auf 0. Dann stimmt es auch bei den anderen." : w.length ? `Antworten von ${names(w)} kommen gleich.` : manual;
+    put(lead, some ? "Die Punkte sind schon ausgerechnet. Zählt deine Antwort nicht, tippe bei dir auf 0. Dann stimmt es auch bei den anderen." : w.length ? `Antworten von ${names(w)} kommen gleich.` : manual);
   }; live();
 }
 function awardList() { const l = Object.entries(g.known).map(([, k]) => ({ n: k.n, p: k.p, own: false })); return [{ n: g.name, p: total() }, ...l]; }
@@ -313,8 +315,8 @@ function final() {
     missing > 0 && h("p", { class: "center note" }, `Nicht gewertete Runden: ${missing}`),
     note, con, h("div", { class: "grow" }), go, hand);
   live = () => {
-    const l = Object.values(g.known), w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); con.upd(); go.hidden = !l.length; hand.className = l.length ? "second" : g.host ? "main" : "second"; hand.textContent = l.length ? "Punkte ändern" : "Punkte aller eintragen";
-    note.textContent = w.length ? `Wir warten noch auf ${names(w)}.` : l.length ? "Alle fertig! Einer startet die Siegerehrung für alle." : g.host ? "Lass dir von allen die Punkte sagen und starte die Siegerehrung." : "Sag deine Punkte an. Die Siegerehrung läuft auf dem Handy, das das Spiel eingerichtet hat.";
+    const l = Object.values(g.known), w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); con.upd(); go.hidden = !l.length; hand.className = l.length ? "second" : g.host ? "main" : "second"; put(hand, l.length ? "Punkte ändern" : "Punkte aller eintragen");
+    put(note, w.length ? `Wir warten noch auf ${names(w)}.` : l.length ? "Alle fertig! Einer startet die Siegerehrung für alle." : g.host ? "Lass dir von allen die Punkte sagen und starte die Siegerehrung." : "Sag deine Punkte an. Die Siegerehrung läuft auf dem Handy, das das Spiel eingerichtet hat.");
   }; live();
 }
 function award() {
