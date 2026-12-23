@@ -82,22 +82,19 @@ function options() {
     !alone && (installer ? btn("second", "Als App installieren", () => { installer.prompt(); installer = null; closeSheet(); }) : h("p", { class: "dim small" }, "Als App im Vollbild: Tippe im Browser auf „Teilen“ oder das Menü und dann auf „Zum Home-Bildschirm“.")));
 }
 
-/* ---------- Spiel einrichten: Übersicht mit Unterseiten ---------- */
+/* ---------- Spiel einrichten: alles auf einer Seite ---------- */
 function freshSetup() { return { ...DEFAULTS, list: PRESETS.map((n, i) => ({ n, on: i < 12, grp: GROUPS.findIndex(x => i >= x[1] && i < x[2]) })), own: "" }; }
 const loadSetup = () => store.get("setup", null) || freshSetup(), active = s => s.list.filter(c => c.on && c.n.trim()).length;
 function fitSetup(s) { s.perRound = Math.min(s.perRound, Math.max(1, Math.min(12, active(s)))); s.rounds = Math.min(s.rounds, Math.max(1, s.letters.length)); store.set("setup", s); }
-const toHub = () => goTo("einrichten");
 const clock = v => `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
-const CELL = { cats: ["#c8322b", "M5 6h14M5 12h14M5 18h9"], abc: ["#1c78a8", "M6 19L12 5l6 14M8.500 14h7"], joker: ["#8a5fc0", "M12 4l2.300 5 5.500.6-4.100 3.700 1.200 5.400-4.900-2.800-4.900 2.800 1.200-5.400L4.200 9.600 9.700 9z"], pts: ["#1d6a50", "M12 5v14M5 12h14"], text: ["#b8690f", "M4 20l1-4L16 5l3 3L8 19z"] };
-const cell = (k, label, value, route) => h("button", { type: "button", class: "cell", onclick: () => goTo("einrichten-" + route) }, art(`<svg class="ci" style="background:${CELL[k][0]}" viewBox="0 0 24 24" aria-hidden="true"><path d="${CELL[k][1]}"/></svg>`), h("b", null, label), h("span", null, value), art('<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>'));
 function setup() {
-  const s = loadSetup(); fitSetup(s); const go = btn("main", "Spiel erstellen", create), info = h("p", { class: "dim small center" }), steps = [];
+  const s = loadSetup(); fitSetup(s); const go = btn("main", "Spiel erstellen", create), info = h("p", { class: "dim small center", "aria-live": "polite" }), steps = [];
   const SIZES = [["Kurz", 4, 90, 5], ["Normal", 6, 120, 6], ["Lang", 10, 120, 6]];
   const sizes = SIZES.map(x => btn("", x[0], () => { [s.rounds, s.secs, s.perRound] = x.slice(1); check(); }));
   const check = () => {
     fitSetup(s); const on = active(s); go.disabled = !on || !s.letters.length; steps.forEach(f => f());
     sizes.forEach((b, i) => b.setAttribute("aria-pressed", String(s.rounds === SIZES[i][1] && s.secs === SIZES[i][2] && s.perRound === SIZES[i][3])));
-    info.textContent = !on ? "Wähle mindestens eine Kategorie aus." : !s.letters.length ? "Wähle mindestens einen Buchstaben aus." : `Dauert etwa ${Math.max(5, Math.round(s.rounds * (s.secs + 90) / 300) * 5)} Minuten`;
+    info.textContent = !on ? "Wähle mindestens eine Kategorie aus." : !s.letters.length ? "Wähle mindestens einen Buchstaben aus." : `${on} Kategorien, etwa ${Math.max(5, Math.round(s.rounds * (s.secs + 90) / 300) * 5)} Minuten`;
   };
   const step = (label, key, by, lo, hi, fmt) => {
     const o = h("output"); steps.push(() => { o.textContent = fmt ? fmt(s[key]) : s[key]; }); const mv = d => () => { s[key] = Math.min(hi(), Math.max(lo, s[key] + d)); check(); };
@@ -107,10 +104,12 @@ function setup() {
     cfg = clean({ ...s, cats: s.list.filter(c => c.on).map(c => c.n), ownJokers: s.own.split("\n"), seed: crypto.getRandomValues(new Uint32Array(1))[0] });
     const c = encode(cfg); store.set("g-" + c, newGame(true)); goTo(c);
   }
-  const jk = s.jokers.length + s.own.split("\n").filter(x => x.trim()).length;
-  scene("dim"); show(bar("Neues Spiel", () => goTo("")), h("div", { class: "tabs" }, sizes),
-    h("div", { class: "paper cells" }, step("Runden", "rounds", 1, 1, () => Math.min(24, s.letters.length)), step("Zeit pro Runde", "secs", 10, 20, () => 600, clock), step("Kategorien pro Runde", "perRound", 1, 1, () => Math.min(12, active(s)))),
-    h("div", { class: "paper cells" }, cell("cats", "Kategorien", `${active(s)} an`, "kategorien"), cell("abc", "Buchstaben", String(s.letters.length), "buchstaben"), cell("joker", "Jokerkarten", jk ? `${jk} an` : "aus", "joker"), cell("pts", "Punkte", s.points.join(", "), "punkte"), cell("text", "Titel und Texte", "", "texte")),
+  const value = f => { const e = h("span", { class: "val" }); steps.push(() => put(e, f())); return e; };
+  const fold = (key, val) => { const [title, ...body] = PAGES[key](s, () => check()); return h("details", { class: "paper" }, h("summary", null, title, value(val)), h("div", { class: "in" }, body)); };
+  const jokers = () => s.jokers.length + s.own.split("\n").filter(x => x.trim()).length;
+  scene("dim"); show(bar("Neues Spiel", () => goTo("")), PAGES.kategorien(s, () => check()).slice(1),
+    h("div", { class: "paper flow" }, h("h2", null, "Ablauf"), h("div", { class: "tabs" }, sizes), h("div", null, step("Runden", "rounds", 1, 1, () => Math.min(24, s.letters.length)), step("Zeit pro Runde", "secs", 10, 20, () => 600, clock), step("Kategorien pro Runde", "perRound", 1, 1, () => Math.min(12, active(s))))),
+    fold("buchstaben", () => `${s.letters.length} an`), fold("joker", () => jokers() ? `${jokers()} an` : "aus"), fold("punkte", () => s.points.join(", ")), fold("texte", () => ""),
     btn("link", "Alles zurücksetzen", () => ask("Alles zurücksetzen?", "Alle Einstellungen und eigenen Kategorien gehen verloren.", "Zurücksetzen", () => { store.set("setup", freshSetup()); setup(); })), foot(info, go));
   check();
 }
@@ -124,11 +123,11 @@ const PAGES = {
     const group = (name, i) => {
       const box = h("div", null, s.list.filter(c => c.grp === i).map(catRow)), inp = h("input", { type: "text", maxlength: 60, placeholder: "Eigene Kategorie", "aria-label": "Neue Kategorie für " + name, enterkeyhint: "done", onkeydown: e => { if (e.key === "Enter") add(); } });
       const add = () => { const n = inp.value.trim(); if (!n) return; const c = { n, on: true, grp: i }; s.list.push(c); box.append(catRow(c)); inp.value = ""; upd(); };
-      return h("div", { class: "paper list", hidden: i > 0 }, h("div", { class: "row add" }, inp, btn("second", "Dazu", add)), box);
+      return h("div", { class: "paper list", hidden: i > 0 }, box, h("div", { class: "row add" }, inp, btn("second", "Dazu", add)));
     };
     const panels = GROUPS.map((x, i) => group(x[0], i)), tabs = GROUPS.map((x, i) => btn("", "", () => { panels.forEach((p, k) => { p.hidden = k !== i; }); tabs.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); }, { "aria-pressed": String(i === 0) }));
-    const upd = () => { tabs.forEach((b, i) => { b.textContent = `${["Festlich", "Familie", "Klassisch"][i]} ${s.list.filter(c => c.grp === i && c.on && c.n.trim()).length}`; }); keep(); }; upd();
-    return ["Kategorien", h("div", { class: "tabs" }, tabs), h("p", { class: "dim small" }, "Tippe auf einen Text, um ihn zu ändern."), panels];
+    const upd = () => { tabs.forEach((b, i) => { b.textContent = `${["Festlich", "Familie", "Klassisch"][i]} ${s.list.filter(c => c.grp === i && c.on && c.n.trim()).length}`; }); if (ready) keep(); }; let ready = false; upd(); ready = true;
+    return ["Kategorien", h("div", { class: "tabs" }, tabs), h("p", { class: "dim small" }, "Schalte an, was vorkommen soll. Tippe auf einen Text, um ihn zu ändern."), panels];
   },
   buchstaben: (s, keep) => ["Buchstaben", h("p", { class: "dim small" }, "Tippe Buchstaben an, die vorkommen sollen."), h("div", { class: "paper" }, h("div", { class: "abc" }, [...ABC].map(l => btn("", l, e => { s.letters = s.letters.includes(l) ? s.letters.replace(l, "") : s.letters + l; e.currentTarget.setAttribute("aria-pressed", String(s.letters.includes(l))); keep(); }, { "aria-pressed": String(s.letters.includes(l)) }))))],
   joker: (s, keep) => ["Jokerkarten", h("p", { class: "dim small" }, "Etwa jede dritte Runde kommt ein Joker."), h("div", { class: "paper cells" }, JOKERS.map((j, i) => h("label", { class: "check" }, h("span", null, h("b", null, j[0]), h("small", null, j[1])), h("input", { type: "checkbox", checked: s.jokers.includes(i), onchange: e => { s.jokers = e.target.checked ? [...s.jokers, i] : s.jokers.filter(x => x !== i); keep(); } })))),
@@ -136,15 +135,13 @@ const PAGES = {
   punkte: (s, keep) => ["Punkte", h("div", { class: "paper" }, ["Jemand hat dasselbe", "Andere haben etwas anderes", "Nur du hast etwas"].map((t, i) => h("label", { class: "f line" }, h("span", null, t), h("input", { type: "number", inputmode: "numeric", min: 1, max: 100, value: s.points[i], onchange: e => { s.points = s.points.map((p, j) => j === i ? clamp(e.target.value || p, 1, 100, p) : p); e.target.value = s.points[i]; keep(); } }))))],
   texte: (s, keep) => ["Titel und Texte", h("div", { class: "paper" }, [["Titel", "title", 50], ["Text nach der Siegerehrung", "endText", 200]].map(x => h("label", { class: "f" }, x[0], h("input", { type: "text", maxlength: x[2], value: s[x[1]], oninput: e => { s[x[1]] = e.target.value; keep(); } }))))]
 };
-function page(name) { const s = loadSetup(), [title, ...body] = PAGES[name](s, () => fitSetup(s)); scene("dim"); show(bar(title, toHub), body); }
-
 /* ---------- Spiel ---------- */
 const newGame = host => ({ host, name: store.get("name", ""), av: store.get("av", Math.floor(Math.random() * AVATARS.length)), cur: 0, phase: host ? "share" : "lobby", r: [], award: null });
 function boot() {
   closeSheet(); if (net) net.close(); net = null; peers = {}; g = null;
-  code = location.hash.slice(1); const lv = !code ? 0 : code === "einrichten" ? 1 : code.startsWith("einrichten-") ? 2 : 3; nav = lv < level ? "back" : "fwd"; level = lv;
+  code = location.hash.slice(1); const lv = !code ? 0 : code.startsWith("einrichten") ? 1 : 2; nav = lv < level ? "back" : "fwd"; level = lv;
   if (!code) { document.title = DEFAULTS.title; return home(); }
-  if (code === "einrichten") return setup(); if (code.startsWith("einrichten-") && PAGES[code.slice(11)]) return page(code.slice(11));
+  if (code.startsWith("einrichten")) return setup();
   cfg = decode(code); if (!cfg) return home(true);
   document.title = cfg.title; rounds = plan(cfg); g = store.get("g-" + code, null) || newGame(false);
   if (!Number.isInteger(g.av)) g.av = 0;
