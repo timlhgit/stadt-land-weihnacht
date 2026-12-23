@@ -14,7 +14,7 @@ function h(tag, props, ...kids) {
     else if (k === "class") e.className = v; else if (k === "value") e.value = v; else if (k === "checked") e.checked = v;
     else e.setAttribute(k, v === true ? "" : v);
   }
-  e.append(...kids.flat().filter(x => x != null && x !== false)); return e;
+  e.append(...kids.flat(9).filter(x => x != null && x !== false)); return e;
 }
 const btn = (cls, label, onclick, more) => h("button", { type: "button", class: cls, onclick, ...more }, label);
 let live = null, net = null, peers = {}, golden = false, wantSetup = false, timer = 0, code = "", cfg = null, rounds = [], g = null;
@@ -41,11 +41,19 @@ const link = () => location.href.split("#")[0] + "#" + code;
 
 /* ---------- Start und Einrichten ---------- */
 const logo = t => h("h1", { class: "logo" + (t === DEFAULTS.title ? "" : " long") }, t === DEFAULTS.title ? ["Stadt, ", "Land, ", "Weihnacht"].map(x => h("span", null, x)) : t);
+function lastGame() {
+  const l = store.get("last", null); if (!l || typeof l.c !== "string" || Date.now() - l.t > 2 * 864e5) return null;
+  const c = decode(l.c), s = store.get("g-" + l.c, null); return c && s && !["lobby", "share", "race"].includes(s.phase) ? { code: l.c, c, s } : null;
+}
+function resumeCard() {
+  const l = lastGame(); if (!l) return null;
+  return h("div", { class: "paper" }, h("h2", null, "Euer Spiel läuft noch"), h("p", { class: "dim" }, `${l.s.name}, Runde ${l.s.cur + 1} von ${l.c.rounds}`), btn("main", "Weiterspielen", () => { location.hash = l.code; }));
+}
 function home(bad) {
   scene("full"); show(h("div", { style: "height:7dvh" }), logo(DEFAULTS.title),
     bad && h("p", { class: "joker" }, "Dieser Link ist unvollständig. Lass ihn dir noch einmal schicken oder scanne den QR-Code."),
     h("p", { class: "dim" }, "Einer richtet das Spiel ein und schickt den Link herum. Alle anderen öffnen nur diesen Link."),
-    h("div", { class: "grow" }), btn("main", "Spiel einrichten", setup));
+    h("div", { class: "grow" }), resumeCard(), btn(lastGame() ? "second" : "main", "Spiel einrichten", setup));
 }
 function freshSetup() { return { ...DEFAULTS, list: PRESETS.map((n, i) => ({ n, on: i < 12, grp: GROUPS.findIndex(x => i >= x[1] && i < x[2]) })), own: "" }; }
 function setup() {
@@ -99,19 +107,19 @@ function setup() {
       JOKERS.map((j, i) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: s.jokers.includes(i), onchange: e => { s.jokers = e.target.checked ? [...s.jokers, i] : s.jokers.filter(x => x !== i); keep(); } }), h("span", null, h("b", null, j[0]), h("br"), j[1]))),
       h("label", { class: "f" }, "Eigene Joker, einer pro Zeile", h("textarea", { rows: 3, placeholder: "Alle schreiben mit links", oninput: e => { s.own = e.target.value; keep(); } }, s.own)))),
     h("details", { class: "paper" }, h("summary", null, "Titel und Schlusstext"), h("div", { class: "in" }, field("Titel", "title", 50), field("Text nach der Siegerehrung", "endText", 200))),
-    btn("link", "Alles zurücksetzen", () => { if (confirm("Alle Einstellungen und eigenen Kategorien zurücksetzen?")) { store.set("setup", freshSetup()); setup(); } }), h("div", { class: "foot" }, info, go));
+    btn("link", "Alles zurücksetzen", () => ask("Alles zurücksetzen?", "Alle Einstellungen und eigenen Kategorien gehen verloren.", "Zurücksetzen", () => { store.set("setup", freshSetup()); setup(); })), h("div", { class: "foot" }, info, go));
   check();
 }
 
 /* ---------- Spiel ---------- */
 const newGame = host => ({ host, name: store.get("name", ""), cur: 0, phase: host ? "share" : "lobby", r: [], award: null });
 function boot() {
-  if (net) net.close(); net = null; peers = {}; g = null;
+  closeSheet(); if (net) net.close(); net = null; peers = {}; g = null;
   code = location.hash.slice(1); if (!code) { document.title = DEFAULTS.title; return wantSetup ? (wantSetup = false, setup()) : home(); }
   cfg = decode(code); if (!cfg) return home(true);
   document.title = cfg.title; rounds = plan(cfg); g = store.get("g-" + code, null) || newGame(false);
   if (!g.id) g.id = Math.random().toString(36).slice(2, 12);
-  g.known = g.known || {}; save(); render(); join();
+  g.known = g.known || {}; g.k = g.k || {}; save(); render(); join();
 }
 function to(phase) { g.phase = phase; save(); render(); tell(); if (phase === "door" || phase === "final") setTimeout(sync); }
 
@@ -123,23 +131,46 @@ function join() {
   let asked = false; const mine = code;
   net = connectGame(code, m => { if (code === mine && g) hear(m); }, up => { if (code !== mine) return; if (up && !asked) { asked = true; tell(true); } if (!up) asked = false; if (live) live(); });
 }
-function tell(ask) {
-  if (!g || !net) return; const rs = {};
+function tell(ask) { if (g && net) net.send(state(ask)); }
+function state(ask) {
+  const rs = {};
   // Antworten gehen erst raus, wenn die Zeit um ist. Vorher kann niemand spicken.
   for (const i of [g.cur, g.cur - 1]) { const x = g.r[i]; if (x && x.f) rs[i] = { a: rounds[i].cats.map((_, k) => (x.a[k] || "").slice(0, 80)), z: Object.keys(x.m || {}).filter(k => x.m[k] && x.s[k] === 0).map(Number) }; }
   const x = g.r[g.cur], w = g.phase === "write";
-  net.send({ id: g.id, t: Date.now(), n: g.name, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, q: !!ask });
+  return { id: g.id, t: Date.now(), n: g.name, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask };
 }
+// Letzte Nachricht beim Gehen: mehrfach senden, denn einzelne können verloren gehen.
+function farewell(extra, secs) {
+  if (!net) return; const n = net, m = state(), end = Date.now() + secs * 1000; net = null;
+  (function again() { n.send({ ...m, ...extra, t: Date.now() }); if (Date.now() < end) setTimeout(again, 700); else setTimeout(n.close, 500); })();
+}
+const ver = (o, i) => (o.k && o.k[i]) || 0;
 let answered = 0;
 function hear(m) {
   if (!m || typeof m.id !== "string" || m.id === g.id || m.id.length > 20) return;
   const old = peers[m.id]; if (old && !(m.t > old.t)) return; // Doppelt über den zweiten Vermittler
-  const p = peers[m.id] = { id: m.id, t: +m.t || 0, seen: Date.now(), n: text(m.n, 24) || "Jemand", ph: String(m.ph), cur: clamp(m.cur, 0, cfg.rounds - 1, 0), l: ABC.includes(m.l) && String(m.l).length === 1 ? m.l : "", end: Date.now() + clamp(m.left, 0, 700000, 0), st: m.st === true, r: old ? old.r : {}, aw: null };
-  if (m.r && typeof m.r === "object") for (const [i, v] of Object.entries(m.r)) if (rounds[i] && v && Array.isArray(v.a)) { p.r[i] = { a: rounds[i].cats.map((_, k) => text(v.a[k], 80)), z: Array.isArray(v.z) ? v.z : [] }; suggestFor(+i); }
+  const p = peers[m.id] = { id: m.id, t: +m.t || 0, seen: Date.now(), n: text(m.n, 24) || "Jemand", ph: String(m.ph), cur: clamp(m.cur, 0, cfg.rounds - 1, 0), l: ABC.includes(m.l) && String(m.l).length === 1 ? m.l : "", end: Date.now() + clamp(m.left, 0, 700000, 0), st: m.st === true, r: old ? old.r : {}, aw: null, at: +m.at || 0, ov: +m.ov || 0, nx: m.nx === true, k: {} };
+  if (m.k && typeof m.k === "object") rounds.forEach((_, i) => { if (m.k[i]) p.k[i] = clamp(m.k[i], 0, 999, 0); });
+  rounds.forEach((_, i) => { if (ver(p, i) > ver(g, i)) resetRound(i, ver(p, i), p.n); });
+  if (m.r && typeof m.r === "object") for (const [i, v] of Object.entries(m.r)) if (rounds[i] && v && Array.isArray(v.a) && ver(p, i) === ver(g, i)) { p.r[i] = { a: rounds[i].cats.map((_, k) => text(v.a[k], 80)), z: Array.isArray(v.z) ? v.z : [] }; suggestFor(+i); }
   if (Array.isArray(m.aw)) p.aw = m.aw.slice(0, 40).map(a => ({ n: text(a && a.n, 24), p: a && a.p !== "" ? clamp(a.p, 0, 99999, 0) : "", own: false }));
   if (INGAME.includes(p.ph)) g.known[p.id] = { n: p.n, p: clamp(m.tot, 0, 99999, 0) };
   save(); if (m.q === true && Date.now() - answered > 400) { answered = Date.now(); setTimeout(tell, Math.random() * 250); }
   sync();
+}
+// Runde neu starten: Eine höhere Versionsnummer gewinnt, alte Nachrichten zählen nicht mehr.
+function resetRound(i, v, who) {
+  g.k[i] = v; g.r[i] = null; Object.values(peers).forEach(p => { delete p.r[i]; }); if (!INGAME.includes(g.phase)) return save();
+  g.cur = i; if (who) toast(`${who} hat Runde ${i + 1} neu gestartet.`); closeSheet(); to("door");
+}
+// Nach einem Neustart gibt es einen anderen Buchstaben, solange noch einer frei ist.
+function letterOf(i) { const v = ver(g, i), free = [...cfg.letters].filter(l => !rounds.some(x => x.letter === l)); return v && free.length ? free[(i * 7 + v - 1) % free.length] : rounds[i].letter; }
+function finish() { const x = g.r[g.cur]; if (g.phase === "score" && x && rounds[g.cur].cats.every((_, k) => x.s[k] != null)) x.done = true; g.over = 1; closeSheet(); to("final"); }
+function forget() { try { localStorage.removeItem("slw-g-" + code); } catch { /* egal */ } store.set("last", null); location.hash = ""; }
+function rematch() {
+  const c = encode({ ...cfg, seed: (Math.imul(cfg.seed, 1664525) + 1013904223) >>> 0 }); farewell({ nx: true }, 60);
+  if (!store.get("g-" + c, null)) store.set("g-" + c, { ...newGame(g.host), id: g.id, name: g.name, phase: "door" });
+  store.set("last", { c, t: Date.now() }); location.hash = c;
 }
 const valid = (p, i, k) => p.r[i] && p.r[i].a[k] && !p.r[i].z.includes(k) ? p.r[i].a[k] : "";
 function suggestFor(i) {
@@ -147,30 +178,35 @@ function suggestFor(i) {
   x.m = x.m || {}; rounds[i].cats.forEach((_, k) => { if (!x.m[k]) x.s[k] = suggest(x.a[k], ps.map(p => valid(p, i, k)), cfg.points); });
 }
 function sync() {
-  if (!g) return; const wait = g.phase === "door" || g.phase === "pick";
+  if (!g) return;
+  if (INGAME.includes(g.phase)) { const q = near().find(p => p.ov === 2); if (q) { toast(`${q.n} hat das Spiel für alle beendet.`); return forget(); } }
+  if (["final", "award", "race"].includes(g.phase)) { const q = near().find(p => p.nx); if (q) { toast(`${q.n} will eine Revanche!`); return rematch(); } }
+  if (!g.over && ["door", "pick", "write", "score"].includes(g.phase)) { const q = mates().find(p => p.ov === 1); if (q) { toast(`${q.n} hat das Spiel beendet.`); return finish(); } }
+  const wait = g.phase === "door" || g.phase === "pick";
   if (wait) {
     const ahead = Math.max(-1, ...mates().filter(p => ["door", "pick", "write"].includes(p.ph)).map(p => p.cur));
     if (ahead > g.cur && !(g.r[ahead] && g.r[ahead].done)) { g.cur = ahead; return to("door"); }
-    const p = near().find(p => p.ph === "write" && p.cur === g.cur && p.l && p.end - Date.now() > 500);
+    const p = near().find(p => p.ph === "write" && p.cur === g.cur && ver(p, g.cur) === ver(g, g.cur) && p.l && p.end - Date.now() > 500);
     if (p && !(g.r[g.cur] && g.r[g.cur].done)) return start(p.l, p.end);
   }
-  if (g.phase === "write") for (const p of near()) if (p.ph === "write" && p.cur === g.cur && p.l) {
+  if (g.phase === "write") for (const p of near()) if (p.ph === "write" && p.cur === g.cur && ver(p, g.cur) === ver(g, g.cur) && p.l) {
     if (p.l < g.r[g.cur].l) { g.r[g.cur].l = p.l; save(); return render(); }
     if (p.end < g.end - 1500) { g.end = p.end; save(); }
     if (p.st && !g.by) g.by = p.n;
   }
   // Stopp wegen Funkloch verpasst: Wertet schon jemand aus, endet die Runde auch hier.
-  if (g.phase === "write" && near().some(p => p.ph === "score" && p.cur === g.cur && p.r[g.cur]) && g.end > Date.now() + 3000) { g.end = Date.now() + 3000; save(); }
-  if (g.phase === "final") { const p = near().find(p => p.ph === "race" && p.aw && p.aw.filter(a => a.n && a.p !== "").length > 1); if (p) { g.award = p.aw; return to("race"); } }
+  if (g.phase === "write" && near().some(p => p.ph === "score" && p.cur === g.cur && ver(p, g.cur) === ver(g, g.cur) && p.r[g.cur]) && g.end > Date.now() + 3000) { g.end = Date.now() + 3000; save(); }
+  if (g.phase === "final" || g.phase === "race") { const p = near().find(p => p.ph === "race" && p.at > (g.at || 0) && p.aw && p.aw.filter(a => a.n && a.p !== "").length > 1); if (p) { g.award = p.aw; g.at = p.at; return to("race"); } }
   if (live) live();
+  if (sheet && sheet.live) sheet.live();
 }
-setInterval(() => { if (g && !document.hidden) { tell(); if (live) live(); } }, 3000);
+setInterval(() => { if (g && !document.hidden) { tell(); if (live) live(); if (sheet && sheet.live) sheet.live(); } }, 3000);
 const names = l => l.length > 1 ? l.slice(0, -1).join(", ") + " und " + l.at(-1) : l[0] || "";
 function connLine() {
   const e = h("p", { class: "conn", role: "status" });
   e.upd = () => { const on = net && net.online(), m = mates(); e.className = "conn" + (on ? " on" : ""); e.textContent = !on ? "Nicht verbunden. Stopp und Punkte bitte ansagen." : m.length ? "Live dabei: " + names(m.map(p => p.n)) : "Live verbunden. Noch ist niemand sonst dabei."; }; e.upd(); return e;
 }
-function render() { ({ share, lobby, door, pick, write, score, final, award, race })[g.phase](); }
+function render() { if (sheet && sheet.kind === "ask") closeSheet(); ({ share, lobby, door, pick, write, score, final, award, race })[g.phase](); }
 const top = () => h("div", { class: "top" }, h("span", { class: "num" }, `Runde ${g.cur + 1} von ${cfg.rounds}`), h("span", { class: "pill num", "aria-label": `Deine Punkte: ${total()}` }, String(total())), iconBtn("menu", "Menü", menu));
 function qrBox() {
   const q = qrcode(0, "L"); q.addData(link()); q.make();
@@ -192,7 +228,7 @@ function share() {
 function lobby() {
   const con = connLine(), inp = h("input", { type: "text", maxlength: 24, autocomplete: "given-name", value: g.name });
   scene("full"); show(h("div", { style: "height:3dvh" }), logo(cfg.title), h("p", { class: "dim" }, `${cfg.rounds} Runden mit je ${cfg.perRound} ${cfg.perRound === 1 ? "Kategorie" : "Kategorien"}. Wer fertig ist, ruft „Stopp!“.`),
-    h("form", { class: "paper", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || "Ich"; store.set("name", g.name); to("door"); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("button", { class: "main" }, "Mitspielen")), con);
+    h("form", { class: "paper", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || "Ich"; store.set("name", g.name); store.set("last", { c: code, t: Date.now() }); to("door"); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("button", { class: "main" }, "Mitspielen")), con);
   live = con.upd;
 }
 function jokerCard(p) {
@@ -201,8 +237,9 @@ function jokerCard(p) {
 }
 function door() {
   const p = rounds[g.cur], con = connLine(), note = h("p", { class: "center note", role: "status" }); let used = false;
+  const open = () => { if (used || g.phase !== "door") return; used = true; sound(0); p.joker === 3 ? to("pick") : start(letterOf(g.cur)); };
   const late = () => mates().filter(q => ["write", "score"].includes(q.ph)).map(q => q.n);
-  const leaf = btn("door", doorArt(g.cur + 1), () => { if (used) return; const w = late(); if (w.length && !confirm(`${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht so weit. Trotzdem öffnen?`)) return; if (used) return; used = true; sound(0); p.joker === 3 ? to("pick") : start(p.letter); }, { "aria-label": "Türchen öffnen" });
+  const leaf = btn("door", doorArt(g.cur + 1), () => { const w = late(); w.length ? ask("Schon öffnen?", `${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht so weit.`, "Trotzdem öffnen", open) : open(); }, { "aria-label": "Türchen öffnen" });
   const bulbs = rounds.map((_, i) => { const x = g.r[i], d = x && x.done; return h("span", { class: "bulb" + (d ? " d" : "") + (i === g.cur ? " c" : "") }, d ? x.l : String(i + 1)); });
   const per = Math.ceil(bulbs.length / Math.ceil(bulbs.length / 8)), wires = []; while (bulbs.length) wires.push(h("div", { class: "wire" }, bulbs.splice(0, per)));
   scene("door"); show(top(), h("div", { class: "lights", "aria-hidden": "true" }, wires), jokerCard(p),
@@ -219,7 +256,7 @@ function start(l, end) { g.r[g.cur] = { a: [], s: [], b: false, l, done: false }
 function write() {
   const p = rounds[g.cur], x = rd(g.cur), full = p.secs * 1000;
   const t = h("span", { class: "t num" }), wax = h("div", { class: "wax" }), fl = h("div", { class: "flame" });
-  const bar = h("div", { class: "bar" }, h("span", { class: "l", "aria-label": "Buchstabe " + x.l }, x.l), h("div", { class: "candle", "aria-hidden": "true" }, wax, fl), t);
+  const bar = h("div", { class: "bar" }, h("span", { class: "l", "aria-label": "Buchstabe " + x.l }, x.l), h("div", { class: "candle", "aria-hidden": "true" }, wax, fl), t, iconBtn("menu", "Menü", menu));
   const stop = btn("main", "Stopp! Letzte 10 Sekunden", () => { g.end = Math.min(g.end, Date.now() + 10000); g.st = true; save(); stop.disabled = true; tell(); tick(); });
   const inputs = p.cats.map((c, i) => h("input", { type: "text", maxlength: 80, value: x.a[i] || "", autocomplete: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: i < p.cats.length - 1 ? "next" : "done",
     oninput: e => { x.a[i] = e.target.value; save(); fit(i); }, onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); inputs[i + 1] ? inputs[i + 1].focus() : e.target.blur(); } } }));
@@ -235,10 +272,10 @@ function write() {
   function tick() {
     const left = g.end - Date.now();
     if (rev && left <= full) { rev.remove(); rev = null; }
-    if (left <= 0) { clearInterval(timer); sound(1); if (document.activeElement) document.activeElement.blur(); p.cats.forEach((_, i) => { if (!(x.a[i] || "").trim()) x.s[i] = 0; }); x.f = true; suggestFor(g.cur); return to("score"); }
+    if (left <= 0) { clearInterval(timer); sound(1); if (document.activeElement) document.activeElement.blur(); p.cats.forEach((_, i) => { if (!(x.a[i] || "").trim()) x.s[i] = 0; }); x.f = true; suggestFor(g.cur); const mt = document.getElementById("mt"); if (mt) mt.textContent = ""; return to("score"); }
     const f = Math.min(1, left / full), s = Math.ceil(Math.min(left, full) / 1000);
     wax.style.clipPath = `inset(0 ${(1 - f) * 100}% 0 0 round 7px)`; fl.style.left = f * 100 + "%"; t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    bar.classList.toggle("hot", left <= 10000); document.body.classList.toggle("hotbody", left <= 10000); if (left <= 10000) { stop.disabled = true; if (g.by) stop.textContent = `${g.by} hat gestoppt!`; }
+    const mt = document.getElementById("mt"); if (mt) mt.textContent = "Noch " + t.textContent; bar.classList.toggle("hot", left <= 10000); document.body.classList.toggle("hotbody", left <= 10000); if (left <= 10000) { stop.disabled = true; if (g.by) stop.textContent = `${g.by} hat gestoppt!`; }
   }
   tick(); if (g.phase === "write") { timer = setInterval(tick, 150); awake(); }
 }
@@ -249,7 +286,7 @@ function score() {
     next.textContent = open ? `Noch ${open} ${open === 1 ? "Antwort" : "Antworten"} bewerten` : g.cur + 1 < cfg.rounds ? "Weiter zur nächsten Runde" : "Zum Endstand";
     sum.textContent = `Diese Runde: ${roundPoints(p, x.s, x.b)} Punkte`;
   }
-  function done() { x.done = true; const n = rounds.findIndex((_, i) => i > g.cur && !(g.r[i] && g.r[i].done)); if (n > 0) { g.cur = n; to("door"); } else to("final"); }
+  function done() { x.done = true; const n = rounds.findIndex((_, i) => i > g.cur && !(g.r[i] && g.r[i].done)); if (n > 0 && !g.over) { g.cur = n; to("door"); } else to("final"); }
   const cards = [], lead = h("p", { class: "dim" }), manual = `Lest reihum vor. ${cfg.points[0]}: jemand hat dasselbe. ${cfg.points[1]}: andere haben etwas anderes. ${cfg.points[2]}: nur du hast etwas.`;
   const tellSoon = () => { clearTimeout(tellSoon.t); tellSoon.t = setTimeout(tell, 60); };
   scene("dim"); show(top(), h("h1", null, `Auswertung ${x.l}`), lead, p.joker != null && jokerCard(p),
@@ -269,7 +306,7 @@ function score() {
 function awardList() { const l = Object.entries(g.known).map(([, k]) => ({ n: k.n, p: k.p, own: false })); return [{ n: g.name, p: total() }, ...l]; }
 function final() {
   const con = connLine(), note = h("p", { class: "center note", role: "status" }), go = btn("main", "Siegerehrung für alle starten", () => {
-    const w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); if (w.length && !confirm(`${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht fertig. Trotzdem starten?`)) return; g.award = awardList(); to("race");
+    const w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); const run = () => { g.award = awardList(); g.at = Date.now(); to("race"); }; w.length ? ask("Schon starten?", `${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht fertig.`, "Trotzdem starten", run) : run();
   }), hand = btn(g.host ? "main" : "second", "Punkte aller eintragen", () => { if (Object.keys(g.known).length) g.award = awardList(); to("award"); });
   const missing = rounds.filter((_, i) => !(g.r[i] && g.r[i].done)).length;
   scene("end"); show(h("div", { class: "top" }, h("span", null, "Endstand"), iconBtn("menu", "Menü", menu)), h("div", { class: "ball" }, h("h2", null, g.name), h("div", { class: "big num" }, String(total())), h("p", null, "Punkte")),
@@ -283,32 +320,67 @@ function final() {
 function award() {
   if (!g.award) g.award = [{ n: g.name, p: total() }, { n: "", p: "" }, { n: "", p: "" }];
   else if (g.award[0]) { g.award[0].p = g.award[0].own === false ? g.award[0].p : total(); }
-  const box = h("div", { class: "paper" }), go = btn("main", "Schlittenrennen starten", () => to("race"));
+  const box = h("div", { class: "paper" }), go = btn("main", "Schlittenrennen starten", () => { g.at = Date.now(); to("race"); });
   const ok = () => { go.disabled = g.award.filter(a => a.n.trim() && a.p !== "").length < 2; save(); };
   const row = (a, i) => h("div", { class: "row" }, h("input", { type: "text", maxlength: 24, placeholder: "Name", "aria-label": "Name", value: a.n, oninput: e => { a.n = e.target.value; ok(); } }),
     h("input", { type: "number", inputmode: "numeric", min: 0, placeholder: "Punkte", "aria-label": "Punkte", style: "width:110px;flex:none", value: a.p, oninput: e => { a.p = e.target.value === "" ? "" : clamp(e.target.value, 0, 99999, 0); if (!i) a.own = false; ok(); } }));
   box.append(...g.award.map(row));
-  scene("dim"); show(h("h1", null, "Punkte aller"), h("p", { class: "dim" }, "Trage Namen und Endstände ein."), box, btn("second", "Weitere Person", () => { const a = { n: "", p: "" }; g.award.push(a); const r = row(a, 1); box.append(r); r.querySelector("input").focus(); ok(); }), go, btn("link", "Zurück", () => to("final"))); ok();
+  scene("dim"); show(h("div", { class: "top" }, h("span", null, "Punkte aller"), iconBtn("menu", "Menü", menu)), h("p", { class: "dim" }, "Trage Namen und Endstände ein."), box, btn("second", "Weitere Person", () => { const a = { n: "", p: "" }; g.award.push(a); const r = row(a, 1); box.append(r); r.querySelector("input").focus(); ok(); }), go, btn("link", "Zurück", () => to("final"))); ok();
 }
 function race() {
   const rows = g.award.filter(a => a.n.trim() && a.p !== ""), max = Math.max(1, ...rows.map(a => a.p)), rk = ranking(rows), win = rk.filter(x => x.rank === 1).map(x => x.n);
   const sleds = rows.map((_, i) => h("span", { class: "sled", "aria-hidden": "true" }, sledArt(i)));
   const out = h("div", { style: "display:flex;flex-direction:column;gap:16px" });
-  scene("dim"); show(h("h1", null, "Siegerehrung"), h("div", { class: "lanes" }, rows.map((a, i) => h("div", { class: "lane" }, h("span", null, a.n), h("div", { class: "track" }, sleds[i])))), out);
+  scene("dim"); if (store.get("last", {})?.c === code) store.set("last", null); show(h("div", { class: "top" }, h("span", null, "Siegerehrung"), iconBtn("menu", "Menü", menu)), h("div", { class: "lanes" }, rows.map((a, i) => h("div", { class: "lane" }, h("span", null, a.n), h("div", { class: "track" }, sleds[i])))), out);
   setTimeout(() => sleds.forEach((s, i) => { s.style.left = rows[i].p / max * 100 + "%"; }), 400);
   setTimeout(() => {
     if (g.phase !== "race" || !out.isConnected) return; sound(2); golden = true;
     out.append(h("h2", { role: "status" }, win.length > 1 ? `${win.slice(0, -1).join(", ")} und ${win.at(-1)} gewinnen!` : `${win[0]} gewinnt!`),
       h("div", { class: "podium" }, [rk[1], rk[0], rk[2]].filter(Boolean).map(x => h("div", { class: "pod r" + x.rank }, h("span", null, x.n), h("div", null, x.rank + ".", h("small", { class: "num" }, `${x.p} P.`))))),
       rk.length < 4 ? "" : h("div", { class: "paper" }, rk.slice(3).map(x => h("div", { class: "place" }, h("b", null, x.rank + "."), h("span", { style: "overflow-wrap:anywhere" }, x.n), h("span", { class: "num" }, `${x.p} P.`)))),
-      cfg.endText ? h("h2", { class: "center" }, cfg.endText) : "", btn("second", "Rennen wiederholen", race), btn("second", "Punkte korrigieren", () => to("award")), btn("link", "Neues Spiel einrichten", () => { wantSetup = true; location.hash = ""; }));
+      cfg.endText ? h("h2", { class: "center" }, cfg.endText) : "", btn("main", "Revanche für alle", rematch), btn("second", "Rennen wiederholen", race), btn("second", "Punkte korrigieren", () => to("award")), btn("link", "Neues Spiel einrichten", () => { wantSetup = true; location.hash = ""; }));
     out.scrollIntoView({ behavior: "smooth", block: "start" });
   }, matchMedia("(prefers-reduced-motion:reduce)").matches ? 500 : 4000);
 }
+/* ---------- Menü: schiebt sich über das Spiel, das darunter weiterläuft ---------- */
+let sheet = null;
+function closeSheet() { if (!sheet) return; const d = sheet.el; sheet = null; d.close(); d.remove(); }
+function openSheet(kind, title, ...kids) {
+  closeSheet(); const el = h("dialog", { class: "sheet", "aria-label": title }, h("div", { class: "in" }, h("div", { class: "top" }, h("h2", null, title), h("span", { id: "mt", class: "num" }), iconBtn("close", "Schließen", closeSheet)), kids));
+  el.addEventListener("click", e => { if (e.target === el) closeSheet(); }); el.addEventListener("cancel", e => { e.preventDefault(); closeSheet(); });
+  document.body.append(el); sheet = { kind, el }; el.tabIndex = -1; el.showModal(); el.focus(); return el;
+}
+function ask(title, body, yes, fn, back) {
+  openSheet("ask", title, h("p", null, body), btn("main", yes, () => { closeSheet(); fn(); }), btn("second", "Abbrechen", back || closeSheet));
+}
+function toast(t) { document.querySelectorAll(".toast").forEach(e => e.remove()); const e = h("div", { class: "toast", role: "status" }, t); document.body.append(e); setTimeout(() => e.remove(), 4500); }
+const STATUS = { door: "bereit", pick: "wählt den Buchstaben", write: "schreibt", score: "wertet aus", final: "fertig", award: "fertig", race: "fertig", left: "hat verlassen", lobby: "kommt dazu", share: "kommt dazu" };
 function menu() {
-  scene("dim"); show(h("div", { class: "top" }, h("h2", null, "Menü"), iconBtn("close", "Schließen", render)), h("div", { class: "paper" }, h("p", null, "Runde wechseln oder Punkte korrigieren"),
-    rounds.map((_, i) => { const x = g.r[i], d = x && x.done; return btn("jump num", [h("span", null, `Runde ${i + 1}${d ? ", " + x.l : ""}`), h("span", null, d ? `${roundPoints(rounds[i], x.s, x.b)} Punkte` : "offen")], () => { g.cur = i; to(d ? "score" : "door"); }); })),
-    btn("second", "Zum Endstand", () => to("final")), h("h2", null, "Jemand kommt dazu?"), invite());
+  const list = h("div", { class: "who" }), acts = h("div", { class: "acts" }); let was = "", wasA = "";
+  const item = (icon, label, sub, fn, off) => h("button", { type: "button", class: "act", onclick: fn, disabled: !!off }, art(`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ACT[icon]}"/></svg>`), h("span", null, h("b", null, label), h("small", null, sub)));
+  openSheet("menu", "Menü", list, acts);
+  sheet.live = () => {
+    const alive = new Set(near().map(p => p.id)), ids = new Set([...Object.keys(g.known), ...near().map(p => p.id)]);
+    const rows = [{ n: g.name + " (du)", p: total(), s: STATUS[g.phase], on: !!net && net.online() }, ...[...ids].map(id => { const p = peers[id], k = g.known[id], on = alive.has(id) && p.ph !== "left"; return { n: (k || p).n, p: k ? k.p : 0, s: on ? STATUS[p.ph] || "" : p && p.ph === "left" ? STATUS.left : "nicht verbunden", on }; })].sort((a, b) => b.p - a.p);
+    const sig = JSON.stringify(rows); if (sig !== was) { was = sig; list.replaceChildren(...rows.map(x => h("div", { class: "p" + (x.on ? " on" : "") }, h("span", null, h("b", null, x.n), h("small", null, x.s)), h("strong", { class: "num" }, String(x.p))))); }
+    const x = g.r[g.cur], running = g.phase === "write" || (g.phase === "score" && !(x && x.done)), ended = ["final", "award", "race"].includes(g.phase), anyDone = g.r.some(y => y && y.done);
+    const sa = [running, ended, anyDone, g.phase === "write"].join(); if (sa === wasA) return; wasA = sa;
+    acts.replaceChildren(
+      item("invite", "Mitspieler einladen", "QR-Code und Link zeigen", () => { openSheet("invite", "Mitspieler einladen", invite(), btn("link", "Zurück zum Menü", menu)); }),
+      item("edit", "Punkte korrigieren", g.phase === "write" ? "Geht nach dieser Runde" : anyDone ? "Frühere Runden ansehen und ändern" : "Noch keine Runde gewertet", fixes, g.phase === "write" || !anyDone),
+      item("again", "Runde neu starten", running ? "Für alle, mit neuem Buchstaben" : "Geht nur, während eine Runde läuft", () => ask("Runde neu starten?", `Alle Antworten aus Runde ${g.cur + 1} werden gelöscht. Das gilt für alle.`, "Für alle neu starten", () => resetRound(g.cur, ver(g, g.cur) + 1), menu), !running),
+      h("div", { class: "pair" }, item("leave", "Verlassen", "Nur für dich", () => ask("Spiel verlassen?", "Die anderen spielen weiter. Über „Weiterspielen“ auf der Startseite kommst du zurück.", "Verlassen", () => { store.set("last", { c: code, t: Date.now() }); farewell({ ph: "left" }, 1.5); location.hash = ""; }, menu)),
+      item("end", "Beenden", "Für alle", stopAll)));
+  }; sheet.live();
+}
+const ACT = { invite: "M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M19 8v6M16 11h6", edit: "M4 20l1-4L16 5l3 3L8 19zM13.500 7.500l3 3", again: "M20 11a8 8 0 10-2 6M20 5v6h-6", leave: "M10 4H5v16h5M14 8l4 4-4 4M18 12H9", end: "M12 3a9 9 0 100 18 9 9 0 000-18zM9 9l6 6M15 9l-6 6" };
+function fixes() {
+  openSheet("fix", "Punkte korrigieren", rounds.map((_, i) => { const x = g.r[i], d = x && x.done, free = !d && !mates().length && !g.over; return h("button", { type: "button", class: "jump num", disabled: !d && !free, onclick: () => { closeSheet(); g.cur = i; to(d ? "score" : "door"); } }, h("span", null, `Runde ${i + 1}${d ? ", " + x.l : ""}`), h("span", null, d ? `${roundPoints(rounds[i], x.s, x.b)} Punkte` : "offen")); }), btn("link", "Zurück zum Menü", menu));
+}
+function stopAll() {
+  const ended = ["final", "award", "race"].includes(g.phase), quit = () => { closeSheet(); farewell({ ov: 2 }, 6); forget(); };
+  openSheet("ask", "Für alle beenden?", h("p", null, ended ? "Alle kommen zurück zum Start. Der Spielstand wird gelöscht." : "Eine noch nicht ausgewertete Runde zählt nicht mit."),
+    !ended && btn("main", "Beenden mit Siegerehrung", finish), btn(ended ? "main" : "second", ended ? "Beenden" : "Ohne Siegerehrung abbrechen", quit), btn("link", "Doch weiterspielen", closeSheet));
 }
 
 /* ---------- Schnee, bei der Siegerehrung goldenes Konfetti ---------- */
