@@ -82,8 +82,14 @@ function roundPoints(p, scores, bonus) {
   const sum = p.cats.reduce((t, _, i) => t + (scores[i] || 0) * (i === p.golden ? 2 : 1), 0);
   return sum * (p.joker === 0 ? 2 : 1) + (p.joker === 4 && bonus ? 10 : 0);
 }
+// Gleiche Antworten erkennen: Groß/Klein, Akzente, Satzzeichen und Artikel zählen nicht.
+const norm = a => String(a || "").toLowerCase().replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/^\s*(der|die|das|ein|eine|einen|the)\s+/, "").replace(/[^\p{L}\p{N}]/gu, "");
+function suggest(mine, others, points) {
+  const m = norm(mine); if (!m) return 0; const o = others.map(norm).filter(Boolean);
+  return o.includes(m) ? points[0] : o.length ? points[1] : points[2];
+}
 function ranking(rows) {
   const s = [...rows].sort((a, b) => b.p - a.p);
   return s.map(x => ({ ...x, rank: 1 + s.filter(y => y.p > x.p).length }));
 }
-if (typeof module !== "undefined") module.exports = { PRESETS, DEFAULTS, clean, encode, decode, plan, roundPoints, ranking };
+if (typeof module !== "undefined") module.exports = { PRESETS, DEFAULTS, clean, encode, decode, plan, roundPoints, ranking, suggest };

@@ -17,7 +17,7 @@ function h(tag, props, ...kids) {
   e.append(...kids.flat().filter(x => x != null && x !== false)); return e;
 }
 const btn = (cls, label, onclick, more) => h("button", { type: "button", class: cls, onclick, ...more }, label);
-let golden = false, wantSetup = false, timer = 0, code = "", cfg = null, rounds = [], g = null;
+let live = null, net = null, peers = {}, golden = false, wantSetup = false, timer = 0, code = "", cfg = null, rounds = [], g = null;
 const scene = n => { document.body.dataset.scene = n; };
 // Nur feste, eigene Grafiken. Eingesetzt werden ausschließlich Zahlen und feste Farben.
 function art(markup) { const t = document.createElement("template"); t.innerHTML = markup.trim(); return t.content.firstChild; }
@@ -33,7 +33,7 @@ const capArt = () => art(`<svg class="cap" viewBox="0 0 300 180" aria-hidden="tr
 const doorBox = (leaf, letter) => h("div", { class: "doorwrap" }, h("div", { class: "frame" }), h("div", { class: "hole", "aria-hidden": "true" }, h("span", null, letter || "")), leaf, capArt());
 const COLORS = ["#c8322b", "#1d6a50", "#d08a1c", "#5a4bb0", "#1c78a8", "#b04482", "#6b7a2a", "#8a4b2c"];
 const sledArt = i => art(`<svg viewBox="0 0 66 46" aria-hidden="true"><path d="M4 40h50q9 0 8-11" fill="none" stroke="#33201f" stroke-width="3.500" stroke-linecap="round"/><path d="M15 32v8M45 32v8" stroke="#33201f" stroke-width="3"/><path d="M5 18q2 14 12 15h32q8-1 8-13-7 6-16 4-6 4-20 1Q9 25 5 18z" fill="${COLORS[i % 8]}"/><path d="M22 25q0-12 10-12t10 12z" fill="${COLORS[(i + 3) % 8]}"/><circle cx="33" cy="11" r="6.500" fill="#f3c7a4"/><path d="M26 9q2-9 10-8 3 1 3 7z" fill="${COLORS[i % 8]}"/><circle cx="24" cy="4" r="3" fill="#fff"/><path d="M25 8h15v3.500H25z" fill="#fff"/></svg>`);
-function show(...kids) { golden = false; clearInterval(timer); document.body.classList.remove("hotbody"); app.replaceChildren(...kids.flat().filter(Boolean)); scrollTo(0, 0); }
+function show(...kids) { live = null; golden = false; clearInterval(timer); document.body.classList.remove("hotbody"); app.replaceChildren(...kids.flat().filter(Boolean)); scrollTo(0, 0); }
 const save = () => store.set("g-" + code, g);
 const total = () => g.r.reduce((s, x, i) => s + (x && x.done ? roundPoints(rounds[i], x.s, x.b) : 0), 0);
 const rd = i => g.r[i] || (g.r[i] = { a: [], s: [], b: false, l: rounds[i].letter, done: false });
@@ -106,11 +106,70 @@ function setup() {
 /* ---------- Spiel ---------- */
 const newGame = host => ({ host, name: store.get("name", ""), cur: 0, phase: host ? "share" : "lobby", r: [], award: null });
 function boot() {
+  if (net) net.close(); net = null; peers = {}; g = null;
   code = location.hash.slice(1); if (!code) { document.title = DEFAULTS.title; return wantSetup ? (wantSetup = false, setup()) : home(); }
   cfg = decode(code); if (!cfg) return home(true);
-  document.title = cfg.title; rounds = plan(cfg); g = store.get("g-" + code, null) || newGame(false); render();
+  document.title = cfg.title; rounds = plan(cfg); g = store.get("g-" + code, null) || newGame(false);
+  if (!g.id) g.id = Math.random().toString(36).slice(2, 12);
+  g.known = g.known || {}; save(); render(); join();
 }
-function to(phase) { g.phase = phase; save(); render(); }
+function to(phase) { g.phase = phase; save(); render(); tell(); if (phase === "door" || phase === "final") setTimeout(sync); }
+
+/* ---------- Live: Jedes Handy meldet seinen ganzen Stand, die anderen ziehen nach ---------- */
+const LIVE = 14000, INGAME = ["door", "pick", "write", "score", "final", "award", "race"];
+const near = () => Object.values(peers).filter(p => Date.now() - p.seen < LIVE);
+const mates = () => near().filter(p => INGAME.includes(p.ph));
+function join() {
+  let asked = false; const mine = code;
+  net = connectGame(code, m => { if (code === mine && g) hear(m); }, up => { if (code !== mine) return; if (up && !asked) { asked = true; tell(true); } if (!up) asked = false; if (live) live(); });
+}
+function tell(ask) {
+  if (!g || !net) return; const rs = {};
+  // Antworten gehen erst raus, wenn die Zeit um ist. Vorher kann niemand spicken.
+  for (const i of [g.cur, g.cur - 1]) { const x = g.r[i]; if (x && x.f) rs[i] = { a: rounds[i].cats.map((_, k) => (x.a[k] || "").slice(0, 80)), z: Object.keys(x.m || {}).filter(k => x.m[k] && x.s[k] === 0).map(Number) }; }
+  const x = g.r[g.cur], w = g.phase === "write";
+  net.send({ id: g.id, t: Date.now(), n: g.name, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, q: !!ask });
+}
+let answered = 0;
+function hear(m) {
+  if (!m || typeof m.id !== "string" || m.id === g.id || m.id.length > 20) return;
+  const old = peers[m.id]; if (old && !(m.t > old.t)) return; // Doppelt über den zweiten Vermittler
+  const p = peers[m.id] = { id: m.id, t: +m.t || 0, seen: Date.now(), n: text(m.n, 24) || "Jemand", ph: String(m.ph), cur: clamp(m.cur, 0, cfg.rounds - 1, 0), l: ABC.includes(m.l) && String(m.l).length === 1 ? m.l : "", end: Date.now() + clamp(m.left, 0, 700000, 0), st: m.st === true, r: old ? old.r : {}, aw: null };
+  if (m.r && typeof m.r === "object") for (const [i, v] of Object.entries(m.r)) if (rounds[i] && v && Array.isArray(v.a)) { p.r[i] = { a: rounds[i].cats.map((_, k) => text(v.a[k], 80)), z: Array.isArray(v.z) ? v.z : [] }; suggestFor(+i); }
+  if (Array.isArray(m.aw)) p.aw = m.aw.slice(0, 40).map(a => ({ n: text(a && a.n, 24), p: a && a.p !== "" ? clamp(a.p, 0, 99999, 0) : "", own: false }));
+  if (INGAME.includes(p.ph)) g.known[p.id] = { n: p.n, p: clamp(m.tot, 0, 99999, 0) };
+  save(); if (m.q === true && Date.now() - answered > 400) { answered = Date.now(); setTimeout(tell, Math.random() * 250); }
+  sync();
+}
+const valid = (p, i, k) => p.r[i] && p.r[i].a[k] && !p.r[i].z.includes(k) ? p.r[i].a[k] : "";
+function suggestFor(i) {
+  const x = g.r[i], ps = Object.values(peers).filter(p => p.r[i]); if (!x || !x.f || !ps.length) return;
+  x.m = x.m || {}; rounds[i].cats.forEach((_, k) => { if (!x.m[k]) x.s[k] = suggest(x.a[k], ps.map(p => valid(p, i, k)), cfg.points); });
+}
+function sync() {
+  if (!g) return; const wait = g.phase === "door" || g.phase === "pick";
+  if (wait) {
+    const ahead = Math.max(-1, ...mates().filter(p => ["door", "pick", "write"].includes(p.ph)).map(p => p.cur));
+    if (ahead > g.cur && !(g.r[ahead] && g.r[ahead].done)) { g.cur = ahead; return to("door"); }
+    const p = near().find(p => p.ph === "write" && p.cur === g.cur && p.l && p.end - Date.now() > 500);
+    if (p && !(g.r[g.cur] && g.r[g.cur].done)) return start(p.l, p.end);
+  }
+  if (g.phase === "write") for (const p of near()) if (p.ph === "write" && p.cur === g.cur && p.l) {
+    if (p.l < g.r[g.cur].l) { g.r[g.cur].l = p.l; save(); return render(); }
+    if (p.end < g.end - 1500) { g.end = p.end; save(); }
+    if (p.st && !g.by) g.by = p.n;
+  }
+  // Stopp wegen Funkloch verpasst: Wertet schon jemand aus, endet die Runde auch hier.
+  if (g.phase === "write" && near().some(p => p.ph === "score" && p.cur === g.cur && p.r[g.cur]) && g.end > Date.now() + 3000) { g.end = Date.now() + 3000; save(); }
+  if (g.phase === "final") { const p = near().find(p => p.ph === "race" && p.aw && p.aw.filter(a => a.n && a.p !== "").length > 1); if (p) { g.award = p.aw; return to("race"); } }
+  if (live) live();
+}
+setInterval(() => { if (g && !document.hidden) { tell(); if (live) live(); } }, 3000);
+const names = l => l.length > 1 ? l.slice(0, -1).join(", ") + " und " + l.at(-1) : l[0] || "";
+function connLine() {
+  const e = h("p", { class: "conn", role: "status" });
+  e.upd = () => { const on = net && net.online(), m = mates(); e.className = "conn" + (on ? " on" : ""); e.textContent = !on ? "Nicht verbunden. Stopp und Punkte bitte ansagen." : m.length ? "Live dabei: " + names(m.map(p => p.n)) : "Live verbunden. Noch ist niemand sonst dabei."; }; e.upd(); return e;
+}
 function render() { ({ share, lobby, door, pick, write, score, final, award, race })[g.phase](); }
 const top = () => h("div", { class: "top" }, h("span", { class: "num" }, `Runde ${g.cur + 1} von ${cfg.rounds}`), h("span", { class: "pill num", "aria-label": `Deine Punkte: ${total()}` }, String(total())), iconBtn("menu", "Menü", menu));
 function qrBox() {
@@ -126,35 +185,42 @@ function invite() {
   return [box, navigator.share && btn("second", "Link verschicken", () => navigator.share({ title: cfg.title, url: link() }).catch(() => {})), copy];
 }
 function share() {
-  scene("dim"); show(h("h1", null, "Alle dazuholen"), h("p", { class: "dim" }, "Lasst den Code scannen oder schick den Link in die Familiengruppe."), invite(),
+  const con = connLine(); scene("dim"); show(h("h1", null, "Alle dazuholen"), h("p", { class: "dim" }, "Lasst den Code scannen oder schick den Link in die Familiengruppe."), invite(), con,
     h("p", { class: "dim small" }, "Wenn du Einstellungen änderst, brauchen alle einen neuen Link."), btn("main", "Ich spiele mit", () => to("lobby")), btn("link", "Einstellungen ändern", () => { wantSetup = true; location.hash = ""; }));
+  live = con.upd;
 }
 function lobby() {
-  const inp = h("input", { type: "text", maxlength: 24, autocomplete: "given-name", value: g.name });
+  const con = connLine(), inp = h("input", { type: "text", maxlength: 24, autocomplete: "given-name", value: g.name });
   scene("full"); show(h("div", { style: "height:3dvh" }), logo(cfg.title), h("p", { class: "dim" }, `${cfg.rounds} Runden mit je ${cfg.perRound} ${cfg.perRound === 1 ? "Kategorie" : "Kategorien"}. Wer fertig ist, ruft „Stopp!“.`),
-    h("form", { class: "paper", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || "Ich"; store.set("name", g.name); to("door"); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("button", { class: "main" }, "Mitspielen")));
+    h("form", { class: "paper", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || "Ich"; store.set("name", g.name); to("door"); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("button", { class: "main" }, "Mitspielen")), con);
+  live = con.upd;
 }
 function jokerCard(p) {
   if (p.joker == null) return null;
   const j = typeof p.joker === "number" ? JOKERS[p.joker] : ["Familienjoker", p.joker]; return h("div", { class: "joker" }, h("b", null, j[0]), j[1]);
 }
 function door() {
-  const p = rounds[g.cur]; let used = false;
-  const leaf = btn("door", doorArt(g.cur + 1), () => { if (used) return; used = true; sound(0); p.joker === 3 ? to("pick") : start(p.letter); }, { "aria-label": "Türchen öffnen" });
+  const p = rounds[g.cur], con = connLine(), note = h("p", { class: "center note", role: "status" }); let used = false;
+  const late = () => mates().filter(q => ["write", "score"].includes(q.ph)).map(q => q.n);
+  const leaf = btn("door", doorArt(g.cur + 1), () => { if (used) return; const w = late(); if (w.length && !confirm(`${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht so weit. Trotzdem öffnen?`)) return; if (used) return; used = true; sound(0); p.joker === 3 ? to("pick") : start(p.letter); }, { "aria-label": "Türchen öffnen" });
   const bulbs = rounds.map((_, i) => { const x = g.r[i], d = x && x.done; return h("span", { class: "bulb" + (d ? " d" : "") + (i === g.cur ? " c" : "") }, d ? x.l : String(i + 1)); });
   const per = Math.ceil(bulbs.length / Math.ceil(bulbs.length / 8)), wires = []; while (bulbs.length) wires.push(h("div", { class: "wire" }, bulbs.splice(0, per)));
   scene("door"); show(top(), h("div", { class: "lights", "aria-hidden": "true" }, wires), jokerCard(p),
-    h("p", { class: "center note" }, "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig."), h("div", { class: "grow" }), doorBox(leaf));
+    note, con, h("div", { class: "grow" }), doorBox(leaf));
+  live = () => {
+    const w = late(), picking = mates().find(q => q.ph === "pick" && q.cur === g.cur); con.upd(); app.querySelector(".pill").textContent = total();
+    note.textContent = !mates().length ? "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig." : picking ? `${picking.n} tippt gerade den Buchstaben ein.` : w.length ? `Wir warten noch auf ${names(w)}.` : "Alle bereit! Einer tippt aufs Türchen, dann geht es bei allen los.";
+  }; live();
 }
 function pick() {
-  scene("dim"); show(top(), h("h1", null, "Welcher Buchstabe?"), h("p", { class: "dim" }, "Die jüngste Person sagt einen an. Tippt ihn dann alle gleichzeitig an."), h("div", { class: "abc pick" }, [...cfg.letters].map(l => btn("second", l, () => start(l)))));
+  scene("dim"); show(top(), h("h1", null, "Welcher Buchstabe?"), h("p", { class: "dim" }, mates().length ? "Die jüngste Person sagt einen an. Tippe ihn an, dann startet die Runde bei allen." : "Die jüngste Person sagt einen an. Tippt ihn dann alle gleichzeitig an."), h("div", { class: "abc pick" }, [...cfg.letters].map(l => btn("second", l, () => start(l)))));
 }
-function start(l) { g.r[g.cur] = { a: [], s: [], b: false, l, done: false }; g.end = Date.now() + 3200 + rounds[g.cur].secs * 1000; to("write"); }
+function start(l, end) { g.r[g.cur] = { a: [], s: [], b: false, l, done: false }; g.st = false; g.by = ""; g.end = Math.min(end || Infinity, Date.now() + 3200 + rounds[g.cur].secs * 1000); to("write"); }
 function write() {
   const p = rounds[g.cur], x = rd(g.cur), full = p.secs * 1000;
   const t = h("span", { class: "t num" }), wax = h("div", { class: "wax" }), fl = h("div", { class: "flame" });
   const bar = h("div", { class: "bar" }, h("span", { class: "l", "aria-label": "Buchstabe " + x.l }, x.l), h("div", { class: "candle", "aria-hidden": "true" }, wax, fl), t);
-  const stop = btn("main", "Stopp! Letzte 10 Sekunden", () => { g.end = Math.min(g.end, Date.now() + 10000); save(); stop.disabled = true; tick(); });
+  const stop = btn("main", "Stopp! Letzte 10 Sekunden", () => { g.end = Math.min(g.end, Date.now() + 10000); g.st = true; save(); stop.disabled = true; tell(); tick(); });
   const inputs = p.cats.map((c, i) => h("input", { type: "text", maxlength: 80, value: x.a[i] || "", autocomplete: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: i < p.cats.length - 1 ? "next" : "done",
     oninput: e => { x.a[i] = e.target.value; save(); fit(i); }, onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); inputs[i + 1] ? inputs[i + 1].focus() : e.target.blur(); } } }));
   // Der Buchstabe vor dem Feld wird grün, sobald die Antwort damit beginnt.
@@ -169,10 +235,10 @@ function write() {
   function tick() {
     const left = g.end - Date.now();
     if (rev && left <= full) { rev.remove(); rev = null; }
-    if (left <= 0) { clearInterval(timer); sound(1); if (document.activeElement) document.activeElement.blur(); p.cats.forEach((_, i) => { if (!(x.a[i] || "").trim()) x.s[i] = 0; }); return to("score"); }
+    if (left <= 0) { clearInterval(timer); sound(1); if (document.activeElement) document.activeElement.blur(); p.cats.forEach((_, i) => { if (!(x.a[i] || "").trim()) x.s[i] = 0; }); x.f = true; suggestFor(g.cur); return to("score"); }
     const f = Math.min(1, left / full), s = Math.ceil(Math.min(left, full) / 1000);
     wax.style.clipPath = `inset(0 ${(1 - f) * 100}% 0 0 round 7px)`; fl.style.left = f * 100 + "%"; t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    bar.classList.toggle("hot", left <= 10000); document.body.classList.toggle("hotbody", left <= 10000); if (left <= 10000) stop.disabled = true;
+    bar.classList.toggle("hot", left <= 10000); document.body.classList.toggle("hotbody", left <= 10000); if (left <= 10000) { stop.disabled = true; if (g.by) stop.textContent = `${g.by} hat gestoppt!`; }
   }
   tick(); if (g.phase === "write") { timer = setInterval(tick, 150); awake(); }
 }
@@ -183,23 +249,36 @@ function score() {
     next.textContent = open ? `Noch ${open} ${open === 1 ? "Antwort" : "Antworten"} bewerten` : g.cur + 1 < cfg.rounds ? "Weiter zur nächsten Runde" : "Zum Endstand";
     sum.textContent = `Diese Runde: ${roundPoints(p, x.s, x.b)} Punkte`;
   }
-  function done() { x.done = true; if (g.cur + 1 < cfg.rounds) { g.cur++; to("door"); } else to("final"); }
-  scene("dim"); show(top(), h("h1", null, `Auswertung ${x.l}`), h("p", { class: "dim" }, `Lest reihum vor. ${cfg.points[0]}: jemand hat dasselbe. ${cfg.points[1]}: andere haben etwas anderes. ${cfg.points[2]}: nur du hast etwas.`), p.joker != null && jokerCard(p),
+  function done() { x.done = true; const n = rounds.findIndex((_, i) => i > g.cur && !(g.r[i] && g.r[i].done)); if (n > 0) { g.cur = n; to("door"); } else to("final"); }
+  const cards = [], lead = h("p", { class: "dim" }), manual = `Lest reihum vor. ${cfg.points[0]}: jemand hat dasselbe. ${cfg.points[1]}: andere haben etwas anderes. ${cfg.points[2]}: nur du hast etwas.`;
+  const tellSoon = () => { clearTimeout(tellSoon.t); tellSoon.t = setTimeout(tell, 60); };
+  scene("dim"); show(top(), h("h1", null, `Auswertung ${x.l}`), lead, p.joker != null && jokerCard(p),
     p.cats.map((c, i) => {
-      const b = vals.map((v, k) => btn("num", String(v), () => { x.s[i] = v; save(); mark(); upd(); }, { "aria-label": `${v} Punkte für ${c}` }));
+      const b = vals.map((v, k) => btn("num", String(v), () => { x.s[i] = v; (x.m = x.m || {})[i] = true; save(); mark(); upd(); tellSoon(); }, { "aria-label": `${v} Punkte für ${c}` }));
       const mark = () => b.forEach((e, k) => e.setAttribute("aria-pressed", String(x.s[i] === vals[k]))); mark();
-      const a = (x.a[i] || "").trim();
-      return h("div", { class: "paper score" }, h("span", { class: "dim small" }, i === p.golden && h("span", { class: "star" }, "★ zählt doppelt: "), c), a ? h("q", null, a) : h("span", { class: "none" }, "Nichts geschrieben"), h("div", { class: "pts" }, b));
+      const a = (x.a[i] || "").trim(), oth = h("div", { class: "oth" });
+      cards.push(() => { mark(); oth.replaceChildren(...Object.values(peers).filter(q => q.r[g.cur]).map(q => { const v = q.r[g.cur].a[i], bad = v && !valid(q, g.cur, i); return h("p", { class: bad ? "bad" : null }, h("b", null, q.n + ": "), v || "–", bad && " (zählt nicht)"); })); });
+      return h("div", { class: "paper score" }, h("span", { class: "dim small" }, i === p.golden && h("span", { class: "star" }, "★ zählt doppelt: "), c), a ? h("q", null, a) : h("span", { class: "none" }, "Nichts geschrieben"), oth, h("div", { class: "pts" }, b));
     }),
     p.joker === 4 && h("label", { class: "paper check", style: "flex-direction:row" }, h("input", { type: "checkbox", checked: x.b, onchange: e => { x.b = e.target.checked; save(); upd(); } }), "Ich habe gesungen: 10 Punkte extra"), h("div", { class: "foot" }, sum, next));
-  upd();
+  live = () => {
+    cards.forEach(f => f()); upd(); const some = Object.values(peers).some(q => q.r[g.cur]), w = mates().filter(q => q.ph === "write" && q.cur === g.cur).map(q => q.n);
+    lead.textContent = some ? "Die Punkte sind schon ausgerechnet. Zählt deine Antwort nicht, tippe bei dir auf 0. Dann stimmt es auch bei den anderen." : w.length ? `Antworten von ${names(w)} kommen gleich.` : manual;
+  }; live();
 }
+function awardList() { const l = Object.entries(g.known).map(([, k]) => ({ n: k.n, p: k.p, own: false })); return [{ n: g.name, p: total() }, ...l]; }
 function final() {
+  const con = connLine(), note = h("p", { class: "center note", role: "status" }), go = btn("main", "Siegerehrung für alle starten", () => {
+    const w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); if (w.length && !confirm(`${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht fertig. Trotzdem starten?`)) return; g.award = awardList(); to("race");
+  }), hand = btn(g.host ? "main" : "second", "Punkte aller eintragen", () => { if (Object.keys(g.known).length) g.award = awardList(); to("award"); });
   const missing = rounds.filter((_, i) => !(g.r[i] && g.r[i].done)).length;
   scene("end"); show(h("div", { class: "top" }, h("span", null, "Endstand"), iconBtn("menu", "Menü", menu)), h("div", { class: "ball" }, h("h2", null, g.name), h("div", { class: "big num" }, String(total())), h("p", null, "Punkte")),
     missing > 0 && h("p", { class: "center note" }, `Nicht gewertete Runden: ${missing}`),
-    h("p", { class: "center note" }, g.host ? "Lass dir von allen die Punkte sagen und starte die Siegerehrung." : "Sag deine Punkte an. Die Siegerehrung läuft auf dem Handy, das das Spiel eingerichtet hat."), h("div", { class: "grow" }),
-    btn(g.host ? "main" : "second", "Punkte aller eintragen", () => to("award")));
+    note, con, h("div", { class: "grow" }), go, hand);
+  live = () => {
+    const l = Object.values(g.known), w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); con.upd(); go.hidden = !l.length; hand.className = l.length ? "second" : g.host ? "main" : "second"; hand.textContent = l.length ? "Punkte ändern" : "Punkte aller eintragen";
+    note.textContent = w.length ? `Wir warten noch auf ${names(w)}.` : l.length ? "Alle fertig! Einer startet die Siegerehrung für alle." : g.host ? "Lass dir von allen die Punkte sagen und starte die Siegerehrung." : "Sag deine Punkte an. Die Siegerehrung läuft auf dem Handy, das das Spiel eingerichtet hat.";
+  }; live();
 }
 function award() {
   if (!g.award) g.award = [{ n: g.name, p: total() }, { n: "", p: "" }, { n: "", p: "" }];
@@ -260,7 +339,8 @@ function sound(k) {
   } catch { /* ohne Ton weiter */ }
 }
 function awake() { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request("screen").catch(() => {}); }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && g && g.phase === "write") awake(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) return; if (net) { net.wake(); tell(true); } if (g && g.phase === "write") awake(); });
+addEventListener("online", () => { if (net) net.wake(); });
 addEventListener("hashchange", boot);
 if ("serviceWorker" in navigator) {
   // Neue Version automatisch übernehmen, aber nie mitten im Schreiben.
