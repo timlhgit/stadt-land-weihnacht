@@ -17,19 +17,35 @@ function h(tag, props, ...kids) {
   e.append(...kids.flat().filter(x => x != null && x !== false)); return e;
 }
 const btn = (cls, label, onclick, more) => h("button", { type: "button", class: cls, onclick, ...more }, label);
-let wantSetup = false, timer = 0, code = "", cfg = null, rounds = [], g = null;
-function show(...kids) { clearInterval(timer); app.replaceChildren(...kids.flat().filter(Boolean)); scrollTo(0, 0); }
+let golden = false, wantSetup = false, timer = 0, code = "", cfg = null, rounds = [], g = null;
+const scene = n => { document.body.dataset.scene = n; };
+// Nur feste, eigene Grafiken. Eingesetzt werden ausschließlich Zahlen und feste Farben.
+function art(markup) { const t = document.createElement("template"); t.innerHTML = markup.trim(); return t.content.firstChild; }
+const ICON = { menu: "M4 7h16M4 12h16M4 17h16", close: "M6 6l12 12M18 6L6 18" };
+const iconBtn = (k, label, fn) => btn("icon", art(`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`), fn, { "aria-label": label });
+function doorArt(n) {
+  let w = "";
+  for (let i = 0; i < 30; i++) w += `<ellipse cx="0" cy="-45" rx="15" ry="7" fill="${["#1d6a50", "#2f8a68", "#15503d"][i % 3]}" transform="rotate(${i * 12}) rotate(${i % 2 ? 34 : -30} 0 -45)"/>`;
+  for (let i = 0; i < 9; i++) w += `<circle cx="0" cy="${i % 2 ? -41 : -50}" r="4.500" fill="${i % 3 ? "#ff6b57" : "#ffd06a"}" transform="rotate(${i * 40 + 12})"/>`;
+  return art(`<svg viewBox="0 0 240 320" aria-hidden="true"><path d="M0 320V122a120 122 0 01240 0v198z" fill="#b92c26"/><path d="M60 24v296M120 0v320M180 24v296" stroke="#8c1d1a" stroke-width="4"/><path d="M7 313V122a113 115 0 01226 0v191z" fill="none" stroke="#e25b4e" stroke-width="5"/><path d="M0 246h78l12 9-12 9H0zM0 66l70 0 10 8-10 8H8z" fill="#33201f"/><g transform="translate(120 142)"><circle r="39" fill="#fff9ed"/>${w}<path d="M0 46q-30-19-31 3t31-3q30-19 31 3T0 46l-13 34 13-9 13 9z" fill="#ffd06a"/><circle cy="46" r="7" fill="#c98a1c"/></g><text x="120" y="${n > 9 ? 156 : 158}" text-anchor="middle" font-family="Young,Georgia,serif" font-size="${n > 9 ? 40 : 46}" fill="#8c1d1a">${+n}</text><circle cx="211" cy="222" r="11" fill="#ffd06a"/><circle cx="208" cy="219" r="4" fill="#fff3cf"/></svg>`);
+}
+const capArt = () => art(`<svg class="cap" viewBox="0 0 300 180" aria-hidden="true"><path d="M4 168C2 60 66 8 150 8s148 52 146 160c-8 14-24 13-30-1C264 92 214 50 150 50S36 92 34 167c-6 14-22 15-30 1z" fill="#f4f7ff"/><path d="M34 167C36 92 86 50 150 50s114 42 116 117c-14-68-60-103-116-103S48 99 34 167z" fill="#b9c6ea"/></svg>`);
+const doorBox = (leaf, letter) => h("div", { class: "doorwrap" }, h("div", { class: "frame" }), h("div", { class: "hole", "aria-hidden": "true" }, h("span", null, letter || "")), leaf, capArt());
+const COLORS = ["#c8322b", "#1d6a50", "#d08a1c", "#5a4bb0", "#1c78a8", "#b04482", "#6b7a2a", "#8a4b2c"];
+const sledArt = i => art(`<svg viewBox="0 0 66 46" aria-hidden="true"><path d="M4 40h50q9 0 8-11" fill="none" stroke="#33201f" stroke-width="3.500" stroke-linecap="round"/><path d="M15 32v8M45 32v8" stroke="#33201f" stroke-width="3"/><path d="M5 18q2 14 12 15h32q8-1 8-13-7 6-16 4-6 4-20 1Q9 25 5 18z" fill="${COLORS[i % 8]}"/><path d="M22 25q0-12 10-12t10 12z" fill="${COLORS[(i + 3) % 8]}"/><circle cx="33" cy="11" r="6.500" fill="#f3c7a4"/><path d="M26 9q2-9 10-8 3 1 3 7z" fill="${COLORS[i % 8]}"/><circle cx="24" cy="4" r="3" fill="#fff"/><path d="M25 8h15v3.500H25z" fill="#fff"/></svg>`);
+function show(...kids) { golden = false; clearInterval(timer); document.body.classList.remove("hotbody"); app.replaceChildren(...kids.flat().filter(Boolean)); scrollTo(0, 0); }
 const save = () => store.set("g-" + code, g);
 const total = () => g.r.reduce((s, x, i) => s + (x && x.done ? roundPoints(rounds[i], x.s, x.b) : 0), 0);
 const rd = i => g.r[i] || (g.r[i] = { a: [], s: [], b: false, l: rounds[i].letter, done: false });
 const link = () => location.href.split("#")[0] + "#" + code;
 
 /* ---------- Start und Einrichten ---------- */
+const logo = t => h("h1", { class: "logo" + (t === DEFAULTS.title ? "" : " long") }, t === DEFAULTS.title ? ["Stadt, ", "Land, ", "Weihnacht"].map(x => h("span", null, x)) : t);
 function home(bad) {
-  show(h("div", { class: "grow" }), h("h1", null, "Stadt, Land, Weihnacht"),
+  scene("full"); show(h("div", { style: "height:7dvh" }), logo(DEFAULTS.title),
     bad && h("p", { class: "joker" }, "Dieser Link ist unvollständig. Lass ihn dir noch einmal schicken oder scanne den QR-Code."),
     h("p", { class: "dim" }, "Einer richtet das Spiel ein und schickt den Link herum. Alle anderen öffnen nur diesen Link."),
-    btn("main", "Spiel einrichten", setup), h("div", { class: "grow" }));
+    h("div", { class: "grow" }), btn("main", "Spiel einrichten", setup));
 }
 function freshSetup() { return { ...DEFAULTS, list: PRESETS.map((n, i) => ({ n, on: i < 12, grp: GROUPS.findIndex(x => i >= x[1] && i < x[2]) })), own: "" }; }
 function setup() {
@@ -39,8 +55,8 @@ function setup() {
     const on = s.list.filter(c => c.on && c.n.trim()).length;
     s.perRound = Math.min(s.perRound, Math.max(1, Math.min(12, on))); s.rounds = Math.min(s.rounds, Math.max(1, s.letters.length));
     go.disabled = !on || !s.letters.length;
-    info.textContent = !on ? "Wähle mindestens eine Kategorie aus." : !s.letters.length ? "Wähle mindestens einen Buchstaben aus." : `${on} Kategorien ausgewählt, ${s.perRound} davon pro Runde.`;
-    steps.forEach(f => f()); keep();
+    info.textContent = !on ? "Wähle mindestens eine Kategorie aus." : !s.letters.length ? "Wähle mindestens einen Buchstaben aus." : `${on} Kategorien, ${s.perRound} pro Runde`;
+    steps.forEach(f => f()); tabs.forEach((b, i) => { b.textContent = `${["Festlich", "Familie", "Klassisch"][i]} ${s.list.filter(c => c.grp === i && c.on && c.n.trim()).length}`; }); keep();
   };
   const steps = [];
   const step = (label, key, by, lo, hi, fmt) => {
@@ -50,17 +66,17 @@ function setup() {
   };
   const field = (label, key, max) => h("label", { class: "f" }, label, h("input", { type: "text", maxlength: max, value: s[key], oninput: e => { s[key] = e.target.value; keep(); } }));
   const catRow = c => {
-    const box = h("input", { type: "checkbox", checked: c.on, "aria-label": "Kategorie verwenden", onchange: e => { c.on = e.target.checked; check(); } });
+    const box = h("input", { type: "checkbox", class: "sw", checked: c.on, "aria-label": "Kategorie verwenden", onchange: e => { c.on = e.target.checked; check(); } });
     const row = h("div", { class: "cat" }, box,
       h("div", { class: "wrap", "data-v": c.n }, h("textarea", { rows: 1, maxlength: 60, value: c.n, "aria-label": "Name der Kategorie", oninput: e => { c.n = e.target.value.replace(/\n/g, " "); e.target.parentNode.dataset.v = c.n; check(); } })),
       btn("", "×", () => { s.list.splice(s.list.indexOf(c), 1); row.remove(); check(); }, { "aria-label": "Kategorie löschen" }));
     return row;
   };
   const group = (name, i) => {
-    const box = h("div", { class: "in" }, s.list.filter(c => c.grp === i).map(catRow));
+    const box = h("div", null, s.list.filter(c => c.grp === i).map(catRow));
     const inp = h("input", { type: "text", maxlength: 60, placeholder: "Neue Kategorie", "aria-label": "Neue Kategorie für " + name, onkeydown: e => { if (e.key === "Enter") add(); } });
     const add = () => { const n = inp.value.trim(); if (!n) return; const c = { n, on: true, grp: i }; s.list.push(c); box.append(catRow(c)); inp.value = ""; check(); };
-    return h("details", { class: "paper", open: i < 2 }, h("summary", null, name), box, h("div", { class: "row", style: "margin-top:12px" }, inp, btn("second", "Dazu", add, { style: "width:auto" })));
+    return h("div", { class: "paper list", hidden: i > 0 }, box, h("div", { class: "row", style: "margin-top:12px" }, inp, btn("second", "Dazu", add, { style: "width:auto;color:#fff" })));
   };
   const abc = h("div", { class: "abc" }, [...ABC].map(l => btn("", l, e => {
     s.letters = s.letters.includes(l) ? s.letters.replace(l, "") : s.letters + l; e.currentTarget.setAttribute("aria-pressed", String(s.letters.includes(l))); check();
@@ -69,8 +85,10 @@ function setup() {
     cfg = clean({ ...s, cats: s.list.filter(c => c.on).map(c => c.n), ownJokers: s.own.split("\n"), seed: crypto.getRandomValues(new Uint32Array(1))[0] });
     const c = encode(cfg); store.set("g-" + c, newGame(true)); location.hash = c;
   }
-  show(h("h1", null, "Spiel einrichten"), h("p", { class: "dim" }, "Du kannst alles so lassen und direkt loslegen. Tippe in eine Kategorie, um sie umzubenennen."),
-    GROUPS.map((x, i) => group(x[0], i)),
+  const panels = GROUPS.map((x, i) => group(x[0], i));
+  const tabs = GROUPS.map((x, i) => btn("", "", () => { panels.forEach((p, k) => { p.hidden = k !== i; }); tabs.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); }, { "aria-pressed": String(i === 0) }));
+  scene("dim"); show(h("h1", null, "Spiel einrichten"), h("p", { class: "dim" }, "Du kannst alles so lassen und direkt loslegen. Tippe in eine Kategorie, um sie umzubenennen."),
+    h("div", { class: "tabs" }, tabs), panels,
     h("details", { class: "paper", open: true }, h("summary", null, "Ablauf"), h("div", { class: "in" },
       step("Runden", "rounds", 1, 1, () => Math.min(24, s.letters.length)), step("Zeit pro Runde", "secs", 10, 20, () => 600, v => `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`),
       step("Kategorien pro Runde", "perRound", 1, 1, () => Math.min(12, s.list.filter(c => c.on).length)))),
@@ -81,7 +99,7 @@ function setup() {
       JOKERS.map((j, i) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: s.jokers.includes(i), onchange: e => { s.jokers = e.target.checked ? [...s.jokers, i] : s.jokers.filter(x => x !== i); keep(); } }), h("span", null, h("b", null, j[0]), h("br"), j[1]))),
       h("label", { class: "f" }, "Eigene Joker, einer pro Zeile", h("textarea", { rows: 3, placeholder: "Alle schreiben mit links", oninput: e => { s.own = e.target.value; keep(); } }, s.own)))),
     h("details", { class: "paper" }, h("summary", null, "Titel und Schlusstext"), h("div", { class: "in" }, field("Titel", "title", 50), field("Text nach der Siegerehrung", "endText", 200))),
-    info, go, btn("link", "Alles zurücksetzen", () => { if (confirm("Alle Einstellungen und eigenen Kategorien zurücksetzen?")) { store.set("setup", freshSetup()); setup(); } }));
+    btn("link", "Alles zurücksetzen", () => { if (confirm("Alle Einstellungen und eigenen Kategorien zurücksetzen?")) { store.set("setup", freshSetup()); setup(); } }), h("div", { class: "foot" }, info, go));
   check();
 }
 
@@ -94,7 +112,7 @@ function boot() {
 }
 function to(phase) { g.phase = phase; save(); render(); }
 function render() { ({ share, lobby, door, pick, write, score, final, award, race })[g.phase](); }
-const top = () => h("div", { class: "top" }, h("span", { class: "num" }, `Runde ${g.cur + 1} von ${cfg.rounds}`), btn("", "Menü", menu));
+const top = () => h("div", { class: "top" }, h("span", { class: "num" }, `Runde ${g.cur + 1} von ${cfg.rounds}`), h("span", { class: "pill num", "aria-label": `Deine Punkte: ${total()}` }, String(total())), iconBtn("menu", "Menü", menu));
 function qrBox() {
   const q = qrcode(0, "L"); q.addData(link()); q.make();
   const n = q.getModuleCount(), ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path"); let d = "";
@@ -108,13 +126,13 @@ function invite() {
   return [box, navigator.share && btn("second", "Link verschicken", () => navigator.share({ title: cfg.title, url: link() }).catch(() => {})), copy];
 }
 function share() {
-  show(h("h1", null, "Alle dazuholen"), h("p", { class: "dim" }, "Lasst den Code scannen oder schick den Link in die Familiengruppe."), invite(),
+  scene("dim"); show(h("h1", null, "Alle dazuholen"), h("p", { class: "dim" }, "Lasst den Code scannen oder schick den Link in die Familiengruppe."), invite(),
     h("p", { class: "dim small" }, "Wenn du Einstellungen änderst, brauchen alle einen neuen Link."), btn("main", "Ich spiele mit", () => to("lobby")), btn("link", "Einstellungen ändern", () => { wantSetup = true; location.hash = ""; }));
 }
 function lobby() {
   const inp = h("input", { type: "text", maxlength: 24, autocomplete: "given-name", value: g.name });
-  show(h("div", { class: "grow" }), h("h1", null, cfg.title), h("p", { class: "dim" }, `${cfg.rounds} Runden mit je ${cfg.perRound} ${cfg.perRound === 1 ? "Kategorie" : "Kategorien"}. Wer fertig ist, ruft „Stopp!“.`),
-    h("form", { class: "paper", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || "Ich"; store.set("name", g.name); to("door"); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("button", { class: "main" }, "Mitspielen")), h("div", { class: "grow" }));
+  scene("full"); show(h("div", { style: "height:3dvh" }), logo(cfg.title), h("p", { class: "dim" }, `${cfg.rounds} Runden mit je ${cfg.perRound} ${cfg.perRound === 1 ? "Kategorie" : "Kategorien"}. Wer fertig ist, ruft „Stopp!“.`),
+    h("form", { class: "paper", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || "Ich"; store.set("name", g.name); to("door"); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("button", { class: "main" }, "Mitspielen")));
 }
 function jokerCard(p) {
   if (p.joker == null) return null;
@@ -122,13 +140,14 @@ function jokerCard(p) {
 }
 function door() {
   const p = rounds[g.cur]; let used = false;
-  const wrap = h("div", { class: "doorwrap" }, h("div", { class: "hole", "aria-hidden": "true" }), btn("door", String(g.cur + 1), () => { if (used) return; used = true; sound(0); p.joker === 3 ? to("pick") : start(p.letter); }, { "aria-label": "Türchen öffnen" }));
-  show(top(), h("div", { class: "past" }, rounds.map((_, i) => { const x = g.r[i], d = x && x.done; return h("span", { class: (d ? "d" : "") + (i === g.cur ? " c" : "") }, d ? x.l : String(i + 1)); })),
-    jokerCard(p), h("div", { class: "grow" }), wrap, h("p", { class: "center" }, "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig."), h("div", { class: "grow" }),
-    h("p", { class: "center dim num" }, `${g.name}: ${total()} Punkte`));
+  const leaf = btn("door", doorArt(g.cur + 1), () => { if (used) return; used = true; sound(0); p.joker === 3 ? to("pick") : start(p.letter); }, { "aria-label": "Türchen öffnen" });
+  const bulbs = rounds.map((_, i) => { const x = g.r[i], d = x && x.done; return h("span", { class: "bulb" + (d ? " d" : "") + (i === g.cur ? " c" : "") }, d ? x.l : String(i + 1)); });
+  const per = Math.ceil(bulbs.length / Math.ceil(bulbs.length / 8)), wires = []; while (bulbs.length) wires.push(h("div", { class: "wire" }, bulbs.splice(0, per)));
+  scene("door"); show(top(), h("div", { class: "lights", "aria-hidden": "true" }, wires), jokerCard(p),
+    h("p", { class: "center note" }, "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig."), h("div", { class: "grow" }), doorBox(leaf));
 }
 function pick() {
-  show(top(), h("h1", null, "Welcher Buchstabe?"), h("p", { class: "dim" }, "Die jüngste Person sagt einen an. Tippt ihn dann alle gleichzeitig an."), h("div", { class: "abc pick" }, [...cfg.letters].map(l => btn("second", l, () => start(l)))));
+  scene("dim"); show(top(), h("h1", null, "Welcher Buchstabe?"), h("p", { class: "dim" }, "Die jüngste Person sagt einen an. Tippt ihn dann alle gleichzeitig an."), h("div", { class: "abc pick" }, [...cfg.letters].map(l => btn("second", l, () => start(l)))));
 }
 function start(l) { g.r[g.cur] = { a: [], s: [], b: false, l, done: false }; g.end = Date.now() + 3200 + rounds[g.cur].secs * 1000; to("write"); }
 function write() {
@@ -137,46 +156,49 @@ function write() {
   const bar = h("div", { class: "bar" }, h("span", { class: "l", "aria-label": "Buchstabe " + x.l }, x.l), h("div", { class: "candle", "aria-hidden": "true" }, wax, fl), t);
   const stop = btn("main", "Stopp! Letzte 10 Sekunden", () => { g.end = Math.min(g.end, Date.now() + 10000); save(); stop.disabled = true; tick(); });
   const inputs = p.cats.map((c, i) => h("input", { type: "text", maxlength: 80, value: x.a[i] || "", autocomplete: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: i < p.cats.length - 1 ? "next" : "done",
-    oninput: e => { x.a[i] = e.target.value; save(); }, onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); inputs[i + 1] ? inputs[i + 1].focus() : e.target.blur(); } } }));
+    oninput: e => { x.a[i] = e.target.value; save(); fit(i); }, onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); inputs[i + 1] ? inputs[i + 1].focus() : e.target.blur(); } } }));
+  // Der Buchstabe vor dem Feld wird grün, sobald die Antwort damit beginnt.
+  const boxes = inputs.map(e => h("div", { class: "box" }, h("i", { "aria-hidden": "true" }, x.l), e));
+  const fit = i => boxes[i].classList.toggle("ok", (x.a[i] || "").trim().normalize("NFD").toUpperCase().startsWith(x.l)); inputs.forEach((_, i) => fit(i));
   let rev = null;
   if (g.end - Date.now() > full) {
-    const w = h("div", { class: "doorwrap" }, h("div", { class: "hole" }, x.l), h("div", { class: "door", style: "display:grid;place-items:center" }, String(g.cur + 1)));
+    const w = doorBox(h("div", { class: "door" }, doorArt(g.cur + 1)), x.l);
     rev = h("div", { class: "reveal", role: "status" }, w, h("h2", null, "Gleich geht’s los")); setTimeout(() => w.classList.add("open"), 60);
   }
-  show(bar, p.joker != null && jokerCard(p), p.cats.map((c, i) => h("label", { class: "ans" }, h("span", null, i === p.golden && h("span", { class: "star" }, "★ "), c), inputs[i])), stop, rev);
+  scene("dim"); show(bar, p.joker != null && jokerCard(p), p.cats.map((c, i) => h("label", { class: "ans" }, h("span", null, i === p.golden && h("span", { class: "star" }, "★ "), c), boxes[i])), stop, rev);
   function tick() {
     const left = g.end - Date.now();
     if (rev && left <= full) { rev.remove(); rev = null; }
     if (left <= 0) { clearInterval(timer); sound(1); if (document.activeElement) document.activeElement.blur(); p.cats.forEach((_, i) => { if (!(x.a[i] || "").trim()) x.s[i] = 0; }); return to("score"); }
     const f = Math.min(1, left / full), s = Math.ceil(Math.min(left, full) / 1000);
-    wax.style.transform = `scaleX(${f})`; fl.style.left = f * 100 + "%"; t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    bar.classList.toggle("hot", left <= 10000); if (left <= 10000) stop.disabled = true;
+    wax.style.clipPath = `inset(0 ${(1 - f) * 100}% 0 0 round 7px)`; fl.style.left = f * 100 + "%"; t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    bar.classList.toggle("hot", left <= 10000); document.body.classList.toggle("hotbody", left <= 10000); if (left <= 10000) stop.disabled = true;
   }
   tick(); if (g.phase === "write") { timer = setInterval(tick, 150); awake(); }
 }
 function score() {
-  const p = rounds[g.cur], x = rd(g.cur), vals = [0, ...cfg.points], sum = h("p", { class: "num center", "aria-live": "polite", style: "font-size:21px;font-weight:700" }), next = btn("main", "", done);
+  const p = rounds[g.cur], x = rd(g.cur), vals = [0, ...cfg.points], sum = h("p", { class: "num center", "aria-live": "polite" }), next = btn("main", "", done);
   function upd() {
     const open = p.cats.filter((_, i) => x.s[i] == null).length; next.disabled = open > 0;
     next.textContent = open ? `Noch ${open} ${open === 1 ? "Antwort" : "Antworten"} bewerten` : g.cur + 1 < cfg.rounds ? "Weiter zur nächsten Runde" : "Zum Endstand";
     sum.textContent = `Diese Runde: ${roundPoints(p, x.s, x.b)} Punkte`;
   }
   function done() { x.done = true; if (g.cur + 1 < cfg.rounds) { g.cur++; to("door"); } else to("final"); }
-  show(top(), h("h1", null, `Auswertung ${x.l}`), h("p", { class: "dim" }, `Lest reihum vor. ${cfg.points[0]}: jemand hat dasselbe. ${cfg.points[1]}: andere haben etwas anderes. ${cfg.points[2]}: nur du hast etwas.`), p.joker != null && jokerCard(p),
+  scene("dim"); show(top(), h("h1", null, `Auswertung ${x.l}`), h("p", { class: "dim" }, `Lest reihum vor. ${cfg.points[0]}: jemand hat dasselbe. ${cfg.points[1]}: andere haben etwas anderes. ${cfg.points[2]}: nur du hast etwas.`), p.joker != null && jokerCard(p),
     p.cats.map((c, i) => {
       const b = vals.map((v, k) => btn("num", String(v), () => { x.s[i] = v; save(); mark(); upd(); }, { "aria-label": `${v} Punkte für ${c}` }));
       const mark = () => b.forEach((e, k) => e.setAttribute("aria-pressed", String(x.s[i] === vals[k]))); mark();
       const a = (x.a[i] || "").trim();
       return h("div", { class: "paper score" }, h("span", { class: "dim small" }, i === p.golden && h("span", { class: "star" }, "★ zählt doppelt: "), c), a ? h("q", null, a) : h("span", { class: "none" }, "Nichts geschrieben"), h("div", { class: "pts" }, b));
     }),
-    p.joker === 4 && h("label", { class: "paper check", style: "flex-direction:row" }, h("input", { type: "checkbox", checked: x.b, onchange: e => { x.b = e.target.checked; save(); upd(); } }), "Ich habe gesungen: 10 Punkte extra"), sum, next);
+    p.joker === 4 && h("label", { class: "paper check", style: "flex-direction:row" }, h("input", { type: "checkbox", checked: x.b, onchange: e => { x.b = e.target.checked; save(); upd(); } }), "Ich habe gesungen: 10 Punkte extra"), h("div", { class: "foot" }, sum, next));
   upd();
 }
 function final() {
   const missing = rounds.filter((_, i) => !(g.r[i] && g.r[i].done)).length;
-  show(h("div", { class: "top" }, h("span", null, "Endstand"), btn("", "Menü", menu)), h("div", { class: "grow" }), h("div", { class: "center" }, h("h2", null, g.name), h("div", { class: "big num" }, String(total())), h("p", null, "Punkte")),
-    missing > 0 && h("p", { class: "center dim" }, `Nicht gewertete Runden: ${missing}`),
-    h("p", { class: "center" }, g.host ? "Lass dir von allen die Punkte sagen und starte die Siegerehrung." : "Sag deine Punkte an. Die Siegerehrung läuft auf dem Handy, das das Spiel eingerichtet hat."), h("div", { class: "grow" }),
+  scene("end"); show(h("div", { class: "top" }, h("span", null, "Endstand"), iconBtn("menu", "Menü", menu)), h("div", { class: "ball" }, h("h2", null, g.name), h("div", { class: "big num" }, String(total())), h("p", null, "Punkte")),
+    missing > 0 && h("p", { class: "center note" }, `Nicht gewertete Runden: ${missing}`),
+    h("p", { class: "center note" }, g.host ? "Lass dir von allen die Punkte sagen und starte die Siegerehrung." : "Sag deine Punkte an. Die Siegerehrung läuft auf dem Handy, das das Spiel eingerichtet hat."), h("div", { class: "grow" }),
     btn(g.host ? "main" : "second", "Punkte aller eintragen", () => to("award")));
 }
 function award() {
@@ -187,27 +209,46 @@ function award() {
   const row = (a, i) => h("div", { class: "row" }, h("input", { type: "text", maxlength: 24, placeholder: "Name", "aria-label": "Name", value: a.n, oninput: e => { a.n = e.target.value; ok(); } }),
     h("input", { type: "number", inputmode: "numeric", min: 0, placeholder: "Punkte", "aria-label": "Punkte", style: "width:110px;flex:none", value: a.p, oninput: e => { a.p = e.target.value === "" ? "" : clamp(e.target.value, 0, 99999, 0); if (!i) a.own = false; ok(); } }));
   box.append(...g.award.map(row));
-  show(h("h1", null, "Punkte aller"), h("p", { class: "dim" }, "Trage Namen und Endstände ein."), box, btn("second", "Weitere Person", () => { const a = { n: "", p: "" }; g.award.push(a); const r = row(a, 1); box.append(r); r.querySelector("input").focus(); ok(); }), go, btn("link", "Zurück", () => to("final"))); ok();
+  scene("dim"); show(h("h1", null, "Punkte aller"), h("p", { class: "dim" }, "Trage Namen und Endstände ein."), box, btn("second", "Weitere Person", () => { const a = { n: "", p: "" }; g.award.push(a); const r = row(a, 1); box.append(r); r.querySelector("input").focus(); ok(); }), go, btn("link", "Zurück", () => to("final"))); ok();
 }
 function race() {
   const rows = g.award.filter(a => a.n.trim() && a.p !== ""), max = Math.max(1, ...rows.map(a => a.p)), rk = ranking(rows), win = rk.filter(x => x.rank === 1).map(x => x.n);
-  const sleds = rows.map(() => h("span", { class: "sled", "aria-hidden": "true" }, h("i", null, "🛷")));
+  const sleds = rows.map((_, i) => h("span", { class: "sled", "aria-hidden": "true" }, sledArt(i)));
   const out = h("div", { style: "display:flex;flex-direction:column;gap:16px" });
-  show(h("h1", null, "Siegerehrung"), h("div", null, rows.map((a, i) => h("div", { class: "lane" }, h("span", null, a.n), h("div", { class: "track" }, sleds[i])))), out);
+  scene("dim"); show(h("h1", null, "Siegerehrung"), h("div", { class: "lanes" }, rows.map((a, i) => h("div", { class: "lane" }, h("span", null, a.n), h("div", { class: "track" }, sleds[i])))), out);
   setTimeout(() => sleds.forEach((s, i) => { s.style.left = rows[i].p / max * 100 + "%"; }), 400);
   setTimeout(() => {
-    if (g.phase !== "race" || !out.isConnected) return; sound(2);
+    if (g.phase !== "race" || !out.isConnected) return; sound(2); golden = true;
     out.append(h("h2", { role: "status" }, win.length > 1 ? `${win.slice(0, -1).join(", ")} und ${win.at(-1)} gewinnen!` : `${win[0]} gewinnt!`),
-      h("div", { class: "paper" }, rk.map(x => h("div", { class: "place" + (x.rank === 1 ? " first" : "") }, h("b", null, x.rank + "."), h("span", { style: "overflow-wrap:anywhere" }, x.n), h("span", { class: "num" }, String(x.p))))),
-      cfg.endText && h("h2", { class: "center" }, cfg.endText), btn("second", "Rennen wiederholen", race), btn("second", "Punkte korrigieren", () => to("award")), btn("link", "Neues Spiel einrichten", () => { wantSetup = true; location.hash = ""; }));
-    for (let i = 0; i < 26; i++) out.append(h("div", { class: "flake", style: `left:${Math.random() * 100}vw;animation-duration:${5 + Math.random() * 6}s;animation-delay:${-Math.random() * 8}s` }));
+      h("div", { class: "podium" }, [rk[1], rk[0], rk[2]].filter(Boolean).map(x => h("div", { class: "pod r" + x.rank }, h("span", null, x.n), h("div", null, x.rank + ".", h("small", { class: "num" }, `${x.p} P.`))))),
+      rk.length < 4 ? "" : h("div", { class: "paper" }, rk.slice(3).map(x => h("div", { class: "place" }, h("b", null, x.rank + "."), h("span", { style: "overflow-wrap:anywhere" }, x.n), h("span", { class: "num" }, `${x.p} P.`)))),
+      cfg.endText ? h("h2", { class: "center" }, cfg.endText) : "", btn("second", "Rennen wiederholen", race), btn("second", "Punkte korrigieren", () => to("award")), btn("link", "Neues Spiel einrichten", () => { wantSetup = true; location.hash = ""; }));
+    out.scrollIntoView({ behavior: "smooth", block: "start" });
   }, matchMedia("(prefers-reduced-motion:reduce)").matches ? 500 : 4000);
 }
 function menu() {
-  show(h("div", { class: "top" }, h("h2", null, "Menü"), btn("", "Schließen", render)), h("div", { class: "paper" }, h("p", null, "Runde wechseln oder Punkte korrigieren"),
+  scene("dim"); show(h("div", { class: "top" }, h("h2", null, "Menü"), iconBtn("close", "Schließen", render)), h("div", { class: "paper" }, h("p", null, "Runde wechseln oder Punkte korrigieren"),
     rounds.map((_, i) => { const x = g.r[i], d = x && x.done; return btn("jump num", [h("span", null, `Runde ${i + 1}${d ? ", " + x.l : ""}`), h("span", null, d ? `${roundPoints(rounds[i], x.s, x.b)} Punkte` : "offen")], () => { g.cur = i; to(d ? "score" : "door"); }); })),
     btn("second", "Zum Endstand", () => to("final")), h("h2", null, "Jemand kommt dazu?"), invite());
 }
+
+/* ---------- Schnee, bei der Siegerehrung goldenes Konfetti ---------- */
+(function snow() {
+  if (matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+  const c = document.getElementById("snow"), x = c.getContext("2d"); let W, H, last = 0;
+  const size = () => { const d = Math.min(2, devicePixelRatio || 1); W = c.clientWidth; H = c.clientHeight; c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0); }; size(); addEventListener("resize", size);
+  const f = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random(), r: 1 + Math.random() * 2.6, p: Math.random() * 6.3 }));
+  requestAnimationFrame(function draw(t) {
+    requestAnimationFrame(draw); if (document.hidden || t - last < 30) return;
+    const dt = Math.min(60, t - last) / 1000; last = t; x.clearRect(0, 0, W, H);
+    f.forEach((k, i) => {
+      k.y += dt * (.025 + k.r * .018) * (golden ? 3 : 1); if (k.y > 1.02) { k.y = -.02; k.x = Math.random(); }
+      const px = k.x * W + Math.sin(t / 1400 + k.p) * 14, py = k.y * H;
+      if (golden) { x.save(); x.translate(px, py); x.rotate(t / 400 + k.p); x.fillStyle = ["#ffd06a", "#ff7a66", "#fff", "#5fbf97"][i % 4]; x.fillRect(-k.r * 1.6, -k.r, k.r * 3.2, k.r * 2 * Math.cos(t / 300 + k.p)); x.restore(); }
+      else { x.globalAlpha = .35 + k.r * .17; x.fillStyle = "#fff"; x.beginPath(); x.arc(px, py, k.r, 0, 7); x.fill(); x.globalAlpha = 1; }
+    });
+  });
+})();
 
 /* ---------- Ton, Bildschirm wach halten, Offline ---------- */
 let ac;
@@ -221,6 +262,11 @@ function sound(k) {
 function awake() { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request("screen").catch(() => {}); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && g && g.phase === "write") awake(); });
 addEventListener("hashchange", boot);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  // Neue Version automatisch übernehmen, aber nie mitten im Schreiben.
+  const had = !!navigator.serviceWorker.controller; let done = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !done && !(g && g.phase === "write")) { done = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+}
 boot();
 })();
