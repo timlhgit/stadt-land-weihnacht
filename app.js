@@ -230,11 +230,12 @@ function sync() {
 setInterval(() => { if (g && !document.hidden) { tell(); if (live) live(); if (sheet && sheet.live) sheet.live(); } }, 3000);
 const names = l => l.length > 1 ? l.slice(0, -1).join(", ") + " und " + l.at(-1) : l[0] || "";
 // Wer ist dabei? Figuren mit Namen, ein Haken zeigt, wer bereit ist.
+const born = Date.now();
 function connLine() {
   const line = h("p", { class: "conn", role: "status" }), crew = h("div", { class: "crew" }), e = h("div", { class: "crewbox" }, crew, line); let was = "";
   e.upd = () => {
     const on = net && net.online(), m = mates(); line.className = "conn" + (on ? " on" : ""); line.hidden = !!on && m.length > 0;
-    put(line, !on ? "Nicht verbunden. Stopp und Punkte bitte ansagen." : "Verbunden. Noch ist niemand sonst dabei.");
+    put(line, !on && Date.now() - born < 5000 ? "Verbinde …" : !on ? "Nicht verbunden. Stopp und Punkte bitte ansagen." : "Verbunden. Noch ist niemand sonst dabei.");
     const me = INGAME.includes(g.phase), ok = p => !["write", "score", "pick"].includes(p), l = [...(me ? [{ n: "Du", v: g.av, ok: ok(g.phase) }] : []), ...m.map(p => ({ n: p.n, v: p.v, ok: ok(p.ph) }))], sig = JSON.stringify(l);
     crew.hidden = !l.length || (l.length === 1 && me); if (sig !== was) { was = sig; crew.replaceChildren(...l.map(p => h("div", { class: "mate" + (p.ok ? " ok" : "") }, avatar(p.v, "s"), h("span", null, p.n)))); }
   }; e.upd(); return e;
@@ -475,4 +476,7 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
 }
 boot();
+// Erst zeigen, wenn Seite und Schriften bereit sind, spätestens nach 0,8 Sekunden.
+const ready = () => setTimeout(() => document.body.classList.remove("boot"), 40), fontsIn = document.fonts ? Promise.all(["400 20px Young", "500 17px Figtree"].map(f => document.fonts.load(f))).catch(() => {}) : Promise.resolve();
+Promise.race([fontsIn, new Promise(r => setTimeout(r, 800))]).then(ready);
 })();
