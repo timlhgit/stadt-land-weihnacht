@@ -57,7 +57,9 @@ ol li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-t
 #shame h1{font:800 clamp(25px,6.6vw,36px)/1.08 "Playfair Display",Georgia,serif;text-shadow:none;overflow-wrap:anywhere;text-wrap:balance}
 #photo{position:static;inset:auto;width:100%;height:auto;aspect-ratio:1.6;margin-top:12px;border:1px solid #231a12;touch-action:auto}#photo[hidden]{display:none}
 #shame p{font:400 16px/1.45 Georgia,serif;margin-top:10px}#squote{font-style:italic!important}
-#shame .row{justify-content:center;margin-top:16px}#shame #again{background:#231a12}
+#shame .row{justify-content:center;margin-top:16px}
+/* Kleine Bildschirme: Die Knöpfe unter der Zeitung bleiben immer sichtbar */
+@media(max-height:680px){#shame .card{padding-bottom:0}#shame #photo{display:block;width:auto;max-width:100%;height:auto;max-height:24vh;margin:0 auto}#shame h1{font-size:23px}#shame p{font-size:15px;margin-top:7px}#shame .row{position:sticky;bottom:0;margin:8px -20px 0;padding:10px 12px 14px;background:#ead9b6;border-top:1px solid #231a1240}}#shame #again{background:#231a12}
 .edit{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #fff3}.edit span{flex:1;font:400 20px "Lilita One",sans-serif;overflow-wrap:anywhere}
 button.name small{display:block;font:800 13px/1.2 Nunito,system-ui,sans-serif;margin-top:4px;opacity:.85}
 button.nx{grid-column:1/-1;font-size:28px;background:linear-gradient(#ffdf80,#f0a51f);color:#4a1a05;box-shadow:0 5px 0 #a4640c}
