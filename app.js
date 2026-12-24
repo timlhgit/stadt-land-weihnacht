@@ -164,7 +164,7 @@ function state(ask) {
   // Antworten gehen erst raus, wenn die Zeit um ist. Vorher kann niemand spicken.
   for (const i of [g.cur, g.cur - 1]) { const x = g.r[i]; if (x && x.f) rs[i] = { a: rounds[i].cats.map((_, k) => (x.a[k] || "").slice(0, 80)), z: Object.keys(x.m || {}).filter(k => x.m[k] && x.s[k] === 0).map(Number) }; }
   const x = g.r[g.cur], w = g.phase === "write";
-  return { id: g.id, t: Date.now(), n: g.name, v: g.av, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask };
+  return { id: g.id, t: Date.now(), n: g.name, v: g.av, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask, hr: Object.values(peers).filter(p => Date.now() - p.seen < 7000).map(p => p.id).slice(0, 40) };
 }
 // Letzte Nachricht beim Gehen: mehrfach senden, denn einzelne können verloren gehen.
 function farewell(extra, secs) {
@@ -173,9 +173,17 @@ function farewell(extra, secs) {
 }
 const ver = (o, i) => (o.k && o.k[i]) || 0;
 let answered = 0;
+// Hört ein anderes Handy uns nicht, obwohl wir es hören, ist unsere Leitung einseitig tot: neu verbinden.
+let unheard = {}, renewed = 0;
+function checkHeard(m) {
+  if (!Array.isArray(m.hr) || document.hidden || m.hr.includes(g.id)) { delete unheard[m.id]; return; }
+  const now = Date.now(), u = unheard[m.id]; if (!u || now - u.last > 9000) { unheard[m.id] = { since: now, last: now }; return; } u.last = now;
+  if (now - u.since > 6000 && now - renewed > 15000 && net) { renewed = now; unheard = {}; net.renew(); }
+}
 function hear(m) {
   if (!m || typeof m.id !== "string" || m.id === g.id || m.id.length > 20) return;
   const old = peers[m.id]; if (old && !(m.t > old.t)) return; // Doppelt über den zweiten Vermittler
+  checkHeard(m);
   const p = peers[m.id] = { id: m.id, t: +m.t || 0, seen: Date.now(), n: text(m.n, 24) || "Jemand", v: clamp(m.v, 0, AVATARS.length - 1, 0), ph: String(m.ph), cur: clamp(m.cur, 0, cfg.rounds - 1, 0), l: ABC.includes(m.l) && String(m.l).length === 1 ? m.l : "", end: Date.now() + clamp(m.left, 0, 700000, 0), st: m.st === true, r: old ? old.r : {}, aw: null, at: +m.at || 0, ov: +m.ov || 0, nx: m.nx === true, k: {} };
   if (m.k && typeof m.k === "object") rounds.forEach((_, i) => { if (m.k[i]) p.k[i] = clamp(m.k[i], 0, 999, 0); });
   rounds.forEach((_, i) => { if (ver(p, i) > ver(g, i)) resetRound(i, ver(p, i), p.n); });
@@ -341,13 +349,12 @@ function score() {
 }
 function awardList() { const l = Object.entries(g.known).map(([, k]) => ({ n: k.n, v: k.v || 0, p: k.p, own: false })); return [{ n: g.name, v: g.av, p: total() }, ...l]; }
 function final() {
-  const con = connLine(), note = h("p", { class: "center note", role: "status" }), go = btn("main", "Siegerehrung für alle starten", () => {
+  const con = connLine(), note = h("p", { class: "lead", role: "status" }), go = btn("main", "Siegerehrung für alle starten", () => {
     const w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); const run = () => { g.award = awardList(); g.at = Date.now(); to("race"); }; w.length ? ask("Schon starten?", `${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht fertig.`, "Trotzdem starten", run) : run();
   }), hand = btn(g.host ? "main" : "second", "Punkte aller eintragen", () => { if (Object.keys(g.known).length) g.award = awardList(); to("award"); });
   const missing = rounds.filter((_, i) => !(g.r[i] && g.r[i].done)).length;
   scene("end"); show(h("div", { class: "top" }, h("span", null, "Endstand"), iconBtn("menu", "Menü", menu)), h("div", { class: "ball" }, avatar(g.av, "m"), h("h2", null, g.name), h("div", { class: "big num" }, String(total())), h("p", null, "Punkte")),
-    missing > 0 && h("p", { class: "center note" }, `Nicht gewertete Runden: ${missing}`),
-    note, con, clearFoot(go, hand));
+    h("div", { class: "paper sum" }, note, con, missing > 0 && h("p", { class: "dim small" }, `Nicht gewertete Runden: ${missing}`)), clearFoot(go, hand));
   live = () => {
     const l = Object.values(g.known), w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); con.upd(); go.hidden = !l.length; hand.className = l.length ? "second" : g.host ? "main" : "second"; put(hand, l.length ? "Punkte ändern" : "Punkte aller eintragen");
     put(note, w.length ? `Wir warten noch auf ${names(w)}.` : l.length ? "Alle fertig! Einer startet die Siegerehrung für alle." : g.host ? "Lass dir von allen die Punkte sagen und starte die Siegerehrung." : "Sag deine Punkte an. Die Siegerehrung läuft auf dem Handy, das das Spiel eingerichtet hat.");

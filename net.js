@@ -45,6 +45,7 @@ function connectGame(code, onMessage, onStatus, brokers = BROKERS) {
         if (l.ws.readyState === 1) { l.ws.send(p); l.asked = l.asked || Date.now(); }
       });
     },
+    renew() { links.forEach(l => { if (l.up) renew(l); }); },
     wake() { links.forEach(l => { if (!l.up || Date.now() - l.heard > 20000) renew(l); }); },
     close() { closed = true; clearInterval(beat); links.forEach(l => { clearTimeout(l.retry); if (l.ws) l.ws.close(); }); }
   };
