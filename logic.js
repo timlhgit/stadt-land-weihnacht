@@ -19,7 +19,7 @@ const JOKERS = [
 const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const DEFAULTS = {
   title: "Stadt, Land, Weihnacht", endText: "Frohe Weihnachten euch allen!", rounds: 6, secs: 120, perRound: 6,
-  letters: "ABCDEFGHIJKLMNOPRSTUVWZ", points: [5, 10, 20], cats: PRESETS.slice(0, 12), jokers: [0, 1, 2, 3, 4, 5], ownJokers: []
+  letters: "ABCDEFGHIJKLMNOPRSTUVWZ", points: [5, 10, 20], cats: PRESETS.slice(0, 12), jokers: [0, 1, 2, 3, 4, 5], ownJokers: [], people: []
 };
 const clamp = (v, lo, hi, d) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d;
 const text = (v, max) => String(v ?? "").trim().slice(0, max);
@@ -35,6 +35,7 @@ function clean(c) {
     points: DEFAULTS.points.map((d, i) => clamp(pts[i], 1, 100, d)),
     jokers: (Array.isArray(c.jokers) ? c.jokers : []).filter(j => Number.isInteger(j) && JOKERS[j]),
     ownJokers: (Array.isArray(c.ownJokers) ? c.ownJokers : []).map(x => text(x, 120)).filter(Boolean).slice(0, 12),
+    people: [...new Set((Array.isArray(c.people) ? c.people : []).map(x => text(x, 24)).filter(Boolean))].slice(0, 20),
     seed: (c.seed >>> 0)
   };
 }
@@ -43,6 +44,7 @@ function encode(c) {
   const a = [1, c.seed, c.title === DEFAULTS.title ? 0 : c.title, c.endText === DEFAULTS.endText ? 0 : c.endText, c.rounds, c.secs, c.perRound,
     [...ABC].reduce((m, l, i) => c.letters.includes(l) ? m + 2 ** i : m, 0), c.points,
     c.cats.map(x => PRESETS.includes(x) ? PRESETS.indexOf(x) : x), c.jokers, c.ownJokers];
+  if (c.people.length) a.push(c.people);
   let s = ""; for (const b of new TextEncoder().encode(JSON.stringify(a))) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
@@ -54,7 +56,7 @@ function decode(str) {
     return clean({
       seed: a[1], title: a[2] || DEFAULTS.title, endText: a[3] === 0 ? DEFAULTS.endText : a[3], rounds: a[4], secs: a[5], perRound: a[6],
       letters: [...ABC].filter((l, i) => Math.floor(a[7] / 2 ** i) % 2).join(""), points: a[8],
-      cats: a[9].map(x => typeof x === "number" ? PRESETS[x] : x), jokers: a[10], ownJokers: a[11]
+      cats: a[9].map(x => typeof x === "number" ? PRESETS[x] : x), jokers: a[10], ownJokers: a[11], people: a[12]
     });
   } catch { return null; }
 }

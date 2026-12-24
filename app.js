@@ -65,7 +65,7 @@ function lastGame() {
 }
 function resumeCard() {
   const l = lastGame(); if (!l) return null;
-  return h("div", { class: "paper resume" }, h("div", { class: "row" }, avatar(l.s.av, "m"), h("div", null, h("h2", null, "Euer Spiel läuft noch"), h("p", { class: "dim" }, `${l.s.name}, Runde ${l.s.cur + 1} von ${l.c.rounds}`))), btn("main", "Weiterspielen", () => goTo(l.code)));
+  return h("div", { class: "paper resume" }, h("div", { class: "row" }, avatar(l.s.av, "m"), h("div", null, h("h2", null, "Euer Spiel läuft noch"), h("p", { class: "dim" }, `${l.s.name}, ${l.s.phase === "turm" ? "am Turm" : `Runde ${l.s.cur + 1} von ${l.c.rounds}`}`))), btn("main", "Weiterspielen", () => goTo(l.code)));
 }
 function home(bad) {
   scene("full"); show(h("div", { class: "top" }, h("span", null, ""), iconBtn("help", "So geht’s", howTo), iconBtn("gear", "Einstellungen", options)), logo(DEFAULTS.title),
@@ -73,7 +73,7 @@ function home(bad) {
     h("div", { class: "grow" }), clearFoot(resumeCard(), btn(lastGame() ? "second" : "main", "Neues Spiel", () => goTo("einrichten"))));
 }
 function howTo() {
-  openSheet("info", "So geht’s", h("ol", { class: "how" }, [["Einladen", "Einer richtet das Spiel ein. Alle anderen scannen den QR-Code mit der Handykamera."], ["Türchen öffnen", "Dahinter steckt der Buchstabe. Ein Tipp startet die Runde bei allen."], ["Schreiben", "Finde zu jeder Kategorie ein Wort. Wer fertig ist, tippt auf „Stopp!“, dann bleiben allen noch 10 Sekunden."], ["Punkte sammeln", "Das Spiel vergleicht die Antworten und rechnet. Am Ende gibt es ein Schlittenrennen."]].map(x => h("li", null, h("b", null, x[0]), x[1]))), btn("second", "Alles klar", closeSheet));
+  openSheet("info", "So geht’s", h("ol", { class: "how" }, [["Einladen", "Einer richtet das Spiel ein. Alle anderen scannen den QR-Code und tippen sich selbst an."], ["Turm bauen", "Ein Handy geht reihum. Danach spielt der Beste mit dem Schlechtesten im Team, der Zweitbeste mit dem Zweitschlechtesten und so weiter."], ["Türchen öffnen", "Dahinter steckt der Buchstabe. Ein Tipp startet die Runde bei allen."], ["Schreiben", "Finde zu jeder Kategorie ein Wort. Wer fertig ist, tippt auf „Stopp!“, dann bleiben allen noch 10 Sekunden."], ["Punkte sammeln", "Das Spiel vergleicht die Antworten und rechnet. Am Ende gibt es ein Schlittenrennen."]].map(x => h("li", null, h("b", null, x[0]), x[1]))), btn("second", "Alles klar", closeSheet));
 }
 let installer = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); installer = e; });
 function options() {
@@ -84,8 +84,8 @@ function options() {
 }
 
 /* ---------- Spiel einrichten: alles auf einer Seite ---------- */
-function freshSetup() { return { ...DEFAULTS, list: PRESETS.map((n, i) => ({ n, on: i < 12, grp: GROUPS.findIndex(x => i >= x[1] && i < x[2]) })), own: "" }; }
-const loadSetup = () => store.get("setup", null) || freshSetup(), active = s => s.list.filter(c => c.on && c.n.trim()).length;
+function freshSetup() { return { ...DEFAULTS, list: PRESETS.map((n, i) => ({ n, on: i < 12, grp: GROUPS.findIndex(x => i >= x[1] && i < x[2]) })), own: "", people: [] }; }
+const loadSetup = () => { const s = store.get("setup", null) || freshSetup(); if (!Array.isArray(s.people)) s.people = []; return s; }, active = s => s.list.filter(c => c.on && c.n.trim()).length;
 function fitSetup(s) { s.perRound = Math.min(s.perRound, Math.max(1, Math.min(12, active(s)))); s.rounds = Math.min(s.rounds, Math.max(1, s.letters.length)); store.set("setup", s); }
 const clock = v => `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
 function setup() {
@@ -101,18 +101,28 @@ function setup() {
     const o = h("output"); steps.push(() => { o.textContent = fmt ? fmt(s[key]) : s[key]; }); const mv = d => () => { s[key] = Math.min(hi(), Math.max(lo, s[key] + d)); check(); };
     return h("div", { class: "step" }, h("span", null, label), h("div", null, btn("", "−", mv(-by), { "aria-label": label + " verringern" }), o, btn("", "+", mv(by), { "aria-label": label + " erhöhen" })));
   };
+  const crew = peopleCard(s, () => store.set("setup", s));
   function create() {
+    crew.add();
     cfg = clean({ ...s, cats: s.list.filter(c => c.on).map(c => c.n), ownJokers: s.own.split("\n"), seed: crypto.getRandomValues(new Uint32Array(1))[0] });
     const c = encode(cfg); store.set("g-" + c, newGame(true)); goTo(c);
   }
   const value = f => { const e = h("span", { class: "val" }); steps.push(() => put(e, f())); return e; };
   const fold = (key, val) => { const [title, ...body] = PAGES[key](s, () => check()); return h("details", { class: "paper" }, h("summary", null, title, value(val)), h("div", { class: "in" }, body)); };
   const jokers = () => s.jokers.length + s.own.split("\n").filter(x => x.trim()).length;
-  scene("dim"); show(bar("Neues Spiel", () => goTo("")), PAGES.kategorien(s, () => check()).slice(1),
+  scene("dim"); show(bar("Neues Spiel", () => goTo("")), crew.el, PAGES.kategorien(s, () => check()).slice(1),
     h("div", { class: "paper flow" }, h("h2", null, "Ablauf"), h("div", { class: "tabs" }, sizes), h("div", null, step("Runden", "rounds", 1, 1, () => Math.min(24, s.letters.length)), step("Zeit pro Runde", "secs", 10, 20, () => 600, clock), step("Kategorien pro Runde", "perRound", 1, 1, () => Math.min(12, active(s))))),
     fold("buchstaben", () => `${s.letters.length} an`), fold("joker", () => jokers() ? `${jokers()} an` : "aus"), fold("punkte", () => s.points.join(", ")), fold("texte", () => ""),
     btn("link", "Alles zurücksetzen", () => ask("Alles zurücksetzen?", "Alle Einstellungen und eigenen Kategorien gehen verloren.", "Zurücksetzen", () => { store.set("setup", freshSetup()); setup(); })), foot(info, go));
   check();
+}
+// Wer spielt mit? Die Namen stehen nur im Spiellink, jeder tippt sich später selbst an.
+const blank = i => FIGS + i % (AVATARS.length - FIGS);
+function peopleCard(s, keep) {
+  const box = h("div", { class: "chips" }), inp = h("input", { type: "text", maxlength: 200, placeholder: "Name", "aria-label": "Name dazu", autocomplete: "off", enterkeyhint: "done", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); add(); } } });
+  const draw = () => { box.hidden = !s.people.length; box.replaceChildren(...s.people.map((n, i) => btn("chip", [avatar(blank(i), "xs"), h("span", null, n), h("i", { "aria-hidden": "true" }, "×")], () => { s.people.splice(i, 1); keep(); draw(); }, { "aria-label": n + " entfernen" }))); };
+  const add = () => { for (const n of inp.value.split(",").map(x => text(x, 24)).filter(Boolean)) if (s.people.length < 20 && !s.people.some(x => x.toLowerCase() === n.toLowerCase())) s.people.push(n); inp.value = ""; keep(); draw(); };
+  draw(); return { add, el: h("div", { class: "paper flow" }, h("h2", null, "Wer spielt mit?"), h("p", { class: "dim small" }, "Trag alle ein, auch dich. Später tippt sich jeder nur noch an."), box, h("div", { class: "row add" }, inp, btn("second", "Dazu", add))) };
 }
 const PAGES = {
   kategorien(s, keep) {
@@ -137,7 +147,7 @@ const PAGES = {
   texte: (s, keep) => ["Titel und Texte", h("div", { class: "paper" }, [["Titel", "title", 50], ["Text nach der Siegerehrung", "endText", 200]].map(x => h("label", { class: "f" }, x[0], h("input", { type: "text", maxlength: x[2], value: s[x[1]], oninput: e => { s[x[1]] = e.target.value; keep(); } }))))]
 };
 /* ---------- Spiel ---------- */
-const newGame = host => ({ host, name: store.get("name", ""), av: store.get("av", Math.floor(Math.random() * AVATARS.length)), cur: 0, phase: host ? "share" : "lobby", r: [], award: null });
+const newGame = host => ({ host, name: store.get("name", ""), av: store.get("av", Math.floor(Math.random() * FIGS)), cur: 0, phase: host ? "share" : "lobby", r: [], award: null });
 function boot() {
   if (tower) closeTower(true); closeSheet(); if (net) net.close(); net = null; peers = {}; g = null;
   code = location.hash.slice(1); const lv = !code ? 0 : code.startsWith("einrichten") ? 1 : 2; nav = lv < level ? "back" : "fwd"; level = lv;
@@ -152,7 +162,7 @@ function boot() {
 function to(phase) { g.phase = phase; save(); render(); tell(); if (phase === "door" || phase === "final") setTimeout(sync); }
 
 /* ---------- Live: Jedes Handy meldet seinen ganzen Stand, die anderen ziehen nach ---------- */
-const LIVE = 14000, INGAME = ["door", "pick", "write", "score", "final", "award", "race"];
+const LIVE = 14000, INGAME = ["turm", "door", "pick", "write", "score", "final", "award", "race"];
 const near = () => Object.values(peers).filter(p => Date.now() - p.seen < LIVE);
 const mates = () => near().filter(p => INGAME.includes(p.ph));
 function join() {
@@ -165,7 +175,7 @@ function state(ask) {
   // Antworten gehen erst raus, wenn die Zeit um ist. Vorher kann niemand spicken.
   for (const i of [g.cur, g.cur - 1]) { const x = g.r[i]; if (x && x.f) rs[i] = { a: rounds[i].cats.map((_, k) => (x.a[k] || "").slice(0, 80)), z: Object.keys(x.m || {}).filter(k => x.m[k] && x.s[k] === 0).map(Number) }; }
   const x = g.r[g.cur], w = g.phase === "write";
-  return { id: g.id, t: Date.now(), n: g.name, v: g.av, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask, tw: !!tower, tb: (g.tb || {})[g.id] || null, tm: g.tm || null, hr: Object.values(peers).filter(p => Date.now() - p.seen < 7000).map(p => p.id).slice(0, 40) };
+  return { id: g.id, t: Date.now(), n: g.name, v: g.av, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask, tw: !!tower, tb: (g.tb || {})[g.id] || null, tm: g.tm || null, td: !!g.td, pi: g.pi ?? -1, pt: g.pt || 0, hr: Object.values(peers).filter(p => Date.now() - p.seen < 7000).map(p => p.id).slice(0, 40) };
 }
 // Letzte Nachricht beim Gehen: mehrfach senden, denn einzelne können verloren gehen.
 function farewell(extra, secs) {
@@ -185,7 +195,7 @@ function hear(m) {
   if (!m || typeof m.id !== "string" || m.id === g.id || m.id.length > 20) return;
   const old = peers[m.id]; if (old && !(m.t > old.t)) return; // Doppelt über den zweiten Vermittler
   checkHeard(m);
-  const p = peers[m.id] = { id: m.id, t: +m.t || 0, seen: Date.now(), n: text(m.n, 24) || "Jemand", v: clamp(m.v, 0, AVATARS.length - 1, 0), ph: String(m.ph), cur: clamp(m.cur, 0, cfg.rounds - 1, 0), l: ABC.includes(m.l) && String(m.l).length === 1 ? m.l : "", end: Date.now() + clamp(m.left, 0, 700000, 0), st: m.st === true, r: old ? old.r : {}, aw: null, at: +m.at || 0, ov: +m.ov || 0, nx: m.nx === true, k: {} };
+  const p = peers[m.id] = { id: m.id, t: +m.t || 0, seen: Date.now(), n: text(m.n, 24) || "Jemand", v: clamp(m.v, 0, AVATARS.length - 1, 0), ph: String(m.ph), cur: clamp(m.cur, 0, cfg.rounds - 1, 0), l: ABC.includes(m.l) && String(m.l).length === 1 ? m.l : "", end: Date.now() + clamp(m.left, 0, 700000, 0), st: m.st === true, r: old ? old.r : {}, aw: null, at: +m.at || 0, ov: +m.ov || 0, nx: m.nx === true, pi: clamp(m.pi ?? -1, -1, cfg.people.length - 1, -1), pt: +m.pt || 0, k: {} };
   if (m.k && typeof m.k === "object") rounds.forEach((_, i) => { if (m.k[i]) p.k[i] = clamp(m.k[i], 0, 999, 0); });
   rounds.forEach((_, i) => { if (ver(p, i) > ver(g, i)) resetRound(i, ver(p, i), p.n); });
   if (m.r && typeof m.r === "object") for (const [i, v] of Object.entries(m.r)) if (rounds[i] && v && Array.isArray(v.a) && ver(p, i) === ver(g, i)) { p.r[i] = { a: rounds[i].cats.map((_, k) => text(v.a[k], 80)), z: Array.isArray(v.z) ? v.z : [] }; suggestFor(+i); }
@@ -193,10 +203,15 @@ function hear(m) {
   p.tw = m.tw === true;
   if (m.tb && m.tb.b && typeof m.tb.b === "object") { const b = {}, was = towerPoints(); for (const [k, v] of Object.entries(m.tb.b).slice(0, 40)) if (k.length <= 20) b[k] = clamp(v, 0, 999, 0); (g.tb = g.tb || {})[p.id] = { b }; if (!p.tw && old && old.tw) towerToast(); else if (was !== towerPoints() && live) live(); }
   takeTeams(m.tm);
-  if (INGAME.includes(p.ph)) g.known[p.id] = { n: p.n, v: p.v, p: clamp(m.tot, 0, 99999, 0) };
+  if (INGAME.includes(p.ph)) { g.known[p.id] = { n: p.n, v: p.v, p: clamp(m.tot, 0, 99999, 0), pi: p.pi }; dropGhosts(p.pi, p.id); } else if (p.ph === "lobby") delete g.known[p.id];
+  if (m.td === true && !g.td) { g.td = 1; if (g.phase === "turm") { closeSheet(); to("door"); } }
+  // Zwei Handys mit derselben Person: Wer zuletzt gewählt hat, behält sie. Das gilt nur, solange noch nichts gewertet ist.
+  if (p.pi >= 0 && p.pi === g.pi && INGAME.includes(p.ph) && ["turm", "door"].includes(g.phase) && !g.r.some(x => x && x.done) && (p.pt > g.pt || (p.pt === g.pt && p.id > g.id))) { g.pi = -1; closeSheet(); toast(`${p.n} spielt jetzt auf einem anderen Handy.`); to("lobby"); }
   save(); if (m.q === true && Date.now() - answered > 400) { answered = Date.now(); setTimeout(tell, Math.random() * 250); }
   sync();
 }
+// Hat jemand den Link in einem zweiten Browser geöffnet, bleibt vom ersten nur ein Geist ohne Punkte.
+function dropGhosts(pi, id) { if (pi < 0) return; const on = new Set(mates().map(p => p.id)); for (const [k, v] of Object.entries(g.known)) if (k !== id && v.pi === pi && !v.p && !on.has(k)) delete g.known[k]; }
 // Runde neu starten: Eine höhere Versionsnummer gewinnt, alte Nachrichten zählen nicht mehr.
 function resetRound(i, v, who) {
   g.k[i] = v; g.r[i] = null; Object.values(peers).forEach(p => { delete p.r[i]; }); if (!INGAME.includes(g.phase)) return save();
@@ -208,7 +223,7 @@ function finish() { const x = g.r[g.cur]; if (g.phase === "score" && x && rounds
 function forget() { try { localStorage.removeItem("slw-g-" + code); } catch { /* egal */ } store.set("last", null); goTo(""); }
 function rematch() {
   const c = encode({ ...cfg, seed: (Math.imul(cfg.seed, 1664525) + 1013904223) >>> 0 }); farewell({ nx: true }, 60);
-  if (!store.get("g-" + c, null)) store.set("g-" + c, { ...newGame(g.host), id: g.id, name: g.name, av: g.av, phase: "door" });
+  if (!store.get("g-" + c, null)) store.set("g-" + c, { ...newGame(g.host), id: g.id, name: g.name, av: g.av, pi: g.pi, pt: g.pt, phase: "turm" });
   store.set("last", { c, t: Date.now() }); intent = true; location.replace("#" + c);
 }
 const valid = (p, i, k) => p.r[i] && p.r[i].a[k] && !p.r[i].z.includes(k) ? p.r[i].a[k] : "";
@@ -220,7 +235,7 @@ function sync() {
   if (!g) return;
   if (INGAME.includes(g.phase)) { const q = near().find(p => p.ov === 2); if (q) { toast(`${q.n} hat das Spiel für alle beendet.`); return forget(); } }
   if (["final", "award", "race"].includes(g.phase)) { const q = near().find(p => p.nx); if (q) { toast(`${q.n} will eine Revanche!`); return rematch(); } }
-  if (!g.over && ["door", "pick", "write", "score"].includes(g.phase)) { const q = mates().find(p => p.ov === 1); if (q) { toast(`${q.n} hat das Spiel beendet.`); return finish(); } }
+  if (!g.over && ["turm", "door", "pick", "write", "score"].includes(g.phase)) { const q = mates().find(p => p.ov === 1); if (q) { toast(`${q.n} hat das Spiel beendet.`); return finish(); } }
   const wait = g.phase === "door" || g.phase === "pick";
   if (wait) {
     const ahead = Math.max(-1, ...mates().filter(p => ["door", "pick", "write"].includes(p.ph)).map(p => p.cur));
@@ -252,7 +267,7 @@ function connLine() {
     crew.hidden = !l.length || (l.length === 1 && me); if (sig !== was) { was = sig; crew.replaceChildren(...l.map(p => h("div", { class: "mate" + (p.ok ? " ok" : "") }, avatar(p.v, "s"), h("span", null, p.n)))); }
   }; e.upd(); return e;
 }
-function render() { if (tower && !canTower()) closeTower(); if (sheet && sheet.kind === "ask") closeSheet(); ({ share, lobby, door, pick, write, score, final, award, race })[g.phase](); }
+function render() { if (tower && !canTower()) closeTower(); if (sheet && ["ask", "team"].includes(sheet.kind)) closeSheet(); ({ share, lobby, turm, door, pick, write, score, final, award, race })[g.phase](); }
 const top = () => h("div", { class: "top" }, h("span", { class: "num" }, `Runde ${g.cur + 1} von ${cfg.rounds}`), h("span", { class: "pill num", "aria-label": `Deine Punkte: ${total()}` }, String(total())), iconBtn("menu", "Menü", menu));
 function qrBox() {
   const q = qrcode(0, "L"); q.addData(link()); q.make();
@@ -271,11 +286,29 @@ function share() {
     h("p", { class: "dim small center" }, "Änderst du die Einstellungen, brauchen alle einen neuen Link."), foot(btn("main", "Ich spiele mit", () => to("lobby"))));
   live = con.upd;
 }
-function lobby() {
+// Nach der Anmeldung kommt zuerst der Turm, es sei denn, die anderen sind schon weiter.
+const enter = () => { store.set("last", { c: code, t: Date.now() }); dropGhosts(g.pi ?? -1, g.id); to(g.td ? "door" : "turm"); };
+function lobby() { cfg.people.length ? whoAmI() : nameForm(); }
+// Statt einen Namen einzutippen, tippt jeder auf sein Bild.
+function whoAmI() {
+  const con = connLine(); let sel = cfg.people.indexOf(g.name);
+  const there = i => mates().find(p => p.pi === i), go = btn("main", "", () => {
+    const q = there(sel), run = () => { g.pi = sel; g.pt = Math.max(Date.now(), q ? q.pt + 1 : 0); g.name = cfg.people[sel]; g.av = blank(sel); store.set("name", g.name); enter(); };
+    q ? ask(`Bist du ${cfg.people[sel]}?`, `${cfg.people[sel]} ist schon auf einem anderen Handy dabei. Das fliegt dann raus.`, "Ja, das bin ich", run) : run();
+  });
+  const tiles = cfg.people.map((n, i) => btn("person", [avatar(blank(i)), h("b", null, n), h("small")], () => { sel = i; live(); }));
+  scene("dim"); show(h("h1", { class: "center", style: "margin-top:10px" }, "Wer bist du?"), h("p", { class: "dim center" }, "Tippe dich an."), h("div", { class: "people" }, tiles), con, btn("link", "Ich stehe nicht dabei", () => nameForm()), foot(go));
+  live = () => {
+    con.upd(); tiles.forEach((b, i) => { const on = String(i === sel), q = !!there(i); if (b.getAttribute("aria-pressed") !== on) b.setAttribute("aria-pressed", on); b.classList.toggle("gone", q); put(b.lastChild, q ? "ist da" : ""); });
+    go.disabled = sel < 0; put(go, sel < 0 ? "Wähle dich aus" : `Ich bin ${cfg.people[sel]}`);
+  }; live();
+}
+function nameForm() {
   const con = connLine(), inp = h("input", { type: "text", maxlength: 24, autocomplete: "given-name", value: g.name, oninput: e => { g.name = e.target.value.trim(); store.set("name", g.name); save(); } });
-  const pickAv = AVATARS.map((x, i) => btn("", avatar(i), () => { g.av = i; store.set("av", i); save(); pickAv.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); }, { "aria-label": x[0], "aria-pressed": String(i === g.av) }));
+  if (g.av >= FIGS) g.av = store.get("av", 0) % FIGS;
+  const pickAv = AVATARS.slice(0, FIGS).map((x, i) => btn("", avatar(i), () => { g.av = i; store.set("av", i); save(); pickAv.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i))); }, { "aria-label": x[0], "aria-pressed": String(i === g.av) }));
   scene("dim"); show(h("h1", { class: "center", style: "margin-top:10px" }, cfg.title), h("p", { class: "dim center" }, `${cfg.rounds} Runden, je ${cfg.perRound} ${cfg.perRound === 1 ? "Kategorie" : "Kategorien"}`),
-    h("form", { class: "paper", id: "join", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || AVATARS[g.av][0]; store.set("name", g.name); store.set("last", { c: code, t: Date.now() }); inp.blur(); to("door"); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("div", { class: "f", role: "group", "aria-label": "Figur wählen" }, h("b", null, "Wer bist du heute?"), h("div", { class: "avs" }, pickAv))), con, foot(h("button", { class: "main", form: "join" }, "Mitspielen")));
+    h("form", { class: "paper", id: "join", onsubmit: e => { e.preventDefault(); g.name = inp.value.trim() || AVATARS[g.av][0]; g.pi = -1; store.set("name", g.name); inp.blur(); enter(); } }, h("label", { class: "f" }, "Wie heißt du?", inp), h("div", { class: "f", role: "group", "aria-label": "Figur wählen" }, h("b", null, "Wer bist du heute?"), h("div", { class: "avs" }, pickAv))), con, cfg.people.length > 0 && btn("link", "Zurück zur Auswahl", lobby), foot(h("button", { class: "main", form: "join" }, "Mitspielen")));
   live = con.upd;
 }
 function jokerCard(p) {
@@ -289,10 +322,10 @@ function door() {
   const leaf = btn("door", doorArt(g.cur + 1), () => { const w = late(); w.length ? ask("Schon öffnen?", `${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht so weit.`, "Trotzdem öffnen", open) : open(); }, { "aria-label": "Türchen öffnen" });
   const bulbs = rounds.map((_, i) => { const x = g.r[i], d = x && x.done; return h("span", { class: "bulb" + (d ? " d" : "") + (i === g.cur ? " c" : "") }, d ? x.l : String(i + 1)); });
   const per = Math.ceil(bulbs.length / Math.ceil(bulbs.length / 8)), wires = []; while (bulbs.length) wires.push(h("div", { class: "wire" }, bulbs.splice(0, per)));
-  const team = h("p", { class: "team" }), bonus = btn("bonus", "Bonusrunde: Turm bauen", towerInfo); scene("door"); show(top(), h("div", { class: "lights", "aria-hidden": "true" }, wires), jokerCard(p),
-    note, con, team, bonus, h("div", { class: "grow" }), doorBox(leaf));
+  const team = btn("team", "", () => teamSheet()); scene("door"); show(top(), h("div", { class: "lights", "aria-hidden": "true" }, wires), jokerCard(p),
+    note, con, team, h("div", { class: "grow" }), doorBox(leaf));
   live = () => {
-    team.hidden = !teams().length; bonus.hidden = !team.hidden; put(team, teamText()); const w = late(), picking = mates().find(q => q.ph === "pick" && q.cur === g.cur); con.upd(); const pill = app.querySelector(".pill"); if (pill) put(pill, total());
+    team.hidden = !teams().length; put(team, teamText()); const w = late(), picking = mates().find(q => q.ph === "pick" && q.cur === g.cur); con.upd(); const pill = app.querySelector(".pill"); if (pill) put(pill, total());
     put(note, !mates().length ? "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig." : picking ? `${picking.n} tippt gerade den Buchstaben ein.` : mates().some(q => q.tw) ? `Turm-Runde! Das Handy von ${mates().find(q => q.tw).n} geht reihum.` : w.length ? `Wir warten noch auf ${names(w)}.` : "Alle bereit! Einer tippt aufs Türchen, dann geht es bei allen los.");
   }; live();
 }
@@ -414,7 +447,7 @@ function ask(title, body, yes, fn, back) {
   openSheet("ask", title, h("p", null, body), btn("main", yes, () => { closeSheet(); fn(); }), btn("second", "Abbrechen", back || closeSheet));
 }
 function toast(t) { document.querySelectorAll(".toast").forEach(e => e.remove()); const e = h("div", { class: "toast", role: "status" }, t); document.body.append(e); setTimeout(() => e.remove(), 4500); }
-const STATUS = { door: "bereit", pick: "wählt den Buchstaben", write: "schreibt", score: "wertet aus", final: "fertig", award: "fertig", race: "fertig", left: "hat verlassen", lobby: "kommt dazu", share: "kommt dazu" };
+const STATUS = { turm: "beim Turm", door: "bereit", pick: "wählt den Buchstaben", write: "schreibt", score: "wertet aus", final: "fertig", award: "fertig", race: "fertig", left: "hat verlassen", lobby: "kommt dazu", share: "kommt dazu" };
 function menu() {
   const list = h("div", { class: "who" }), acts = h("div", { class: "acts" }); let was = "", wasA = "";
   const item = (icon, label, sub, fn, off) => h("button", { type: "button", class: "act", onclick: fn, disabled: !!off }, art(`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ACT[icon]}"/></svg>`), h("span", null, h("b", null, label), h("small", null, sub)));
@@ -448,36 +481,59 @@ function stopAll() {
 
 /* ---------- Bonusrunde: Weihnachts-Stapeln. Ein Handy geht reihum, die Punkte landen bei allen ---------- */
 // Der Turm liegt unverändert in stapeln/. Er bekommt die Namen über seinen eigenen Speicher und gibt die Zahlen über window.stapeln zurück.
-const TKEY = "weihnachts-stapeln-1", canTower = () => ["door", "final"].includes(g.phase);
+const TKEY = "weihnachts-stapeln-1", canTower = () => ["turm", "door", "final"].includes(g.phase);
 let tower = null;
 const towerToast = () => { const n = towerPoints(); toast(n ? `Turm-Runde: ${n} Bonuspunkte für dich` : "Die Turm-Runde ist vorbei"); if (live) live(); };
 function towerInfo() {
   const busy = mates().find(p => p.tw);
   openSheet("tower", "Bonusrunde: Turm bauen", h("p", null, busy ? `${busy.n} hat den Turm gerade offen. Baut am besten dort zusammen weiter.` : "Ihr baut gemeinsam einen Turm. Dieses Handy geht reihum, jeder legt drei Teile."),
-    h("ul", { class: "pts" }, [["+2", "für jedes Teil, das liegen bleibt"], ["+5", "extra für einen perfekten Treffer"], ["−10", "wenn der Turm bei dir umfällt"]].map(x => h("li", null, h("b", { class: "num" }, x[0]), x[1]))),
-    h("p", { class: "dim small" }, "Danach kann das Spiel Teams bilden: Erster mit Letztem, Zweiter mit Vorletztem."), btn(busy ? "second" : "main", busy ? "Trotzdem hier bauen" : "Turm bauen", openTower),
-    Object.values(g.tr || {}).some(x => x[2]) && people().size > 2 ? btn("link", teams().length ? "Teams ansehen oder ändern" : "Teams bilden", teamSheet) : btn("link", "Abbrechen", closeSheet));
+    h("ul", { class: "tpts" }, [["+2", "für jedes Teil, das liegen bleibt"], ["+5", "extra für einen perfekten Treffer"], ["−10", "wenn der Turm bei dir umfällt"]].map(x => h("li", null, h("b", { class: "num" }, x[0]), x[1]))),
+    btn(busy ? "second" : "main", busy ? "Trotzdem hier bauen" : "Turm bauen", openTower),
+    people().size > 2 ? btn("link", teams().length ? "Teams ansehen oder ändern" : "Teams bilden", () => teamSheet()) : btn("link", "Abbrechen", closeSheet));
 }
 function openTower() {
   closeSheet(); if (tower) return; let s = null; try { s = JSON.parse(localStorage.getItem(TKEY)); } catch { /* neu anfangen */ }
   if (!s || s.slw !== code || !Array.isArray(s.players)) { const o = s || {}; s = { slw: code, players: [], shame: [], record: 0, tower: null, lives: 3, turn: null, next: null, sabs: {}, last: null, zone: 0, sleigh: 8, mute: !!o.mute || !!store.get("mute", false), fx: o.fx || "normal", music: o.music !== false, song: 0, leise: 3, rot: !!o.rot }; g.tn = {}; }
-  // Jede Person bekommt genau einen Namen im Turm. Doppelte Namen werden nummeriert.
-  g.tn = g.tn || {}; for (const [id, n] of [[g.id, g.name], ...Object.entries(g.known).map(([k, v]) => [k, v.n])]) {
-    if (g.tn[id]) continue; const base = String(n).trim().slice(0, 12) || "Jemand"; let t = base, i = 2; const used = x => s.players.some(p => p.name.toLowerCase() === x.toLowerCase()); while (used(t)) t = base + " " + i++;
-    g.tn[id] = t; s.players.push({ name: t, laid: 0 });
-  }
-  save(); try { localStorage.setItem(TKEY, JSON.stringify(s)); } catch { /* egal */ }
-  const f = h("iframe", { src: "stapeln/index.html", title: "Weihnachts-Stapeln", allow: "autoplay; fullscreen" }), el = h("div", { class: "tower" }, h("div", { class: "top nav" }, iconBtn("back", "Turm verlassen", leaveTower), h("h2", null, "Turm-Runde"), h("span", { class: "sp" })), f);
+  seat(s.players); save(); try { localStorage.setItem(TKEY, JSON.stringify(s)); } catch { /* egal */ }
+  const f = h("iframe", { src: "stapeln/index.html", title: "Weihnachts-Stapeln", allow: "autoplay; fullscreen" }), el = h("div", { class: "tower" }, h("div", { class: "top nav" }, iconBtn("back", "Turm verlassen", leaveTower), h("h2", null, "Turm-Runde"), g.phase === "turm" ? btn("ready", "Fertig", towerDone) : h("span", { class: "sp" })), f);
   document.body.append(el); tower = { el, f, n: 0, timer: setInterval(readTower, 1000) }; awake(); tell();
+}
+// Jede Person bekommt genau einen Namen im Turm. Doppelte Namen werden nummeriert. Wer später dazukommt, steht nach dem nächsten Zug in der Liste.
+function seat(players) {
+  g.tn = g.tn || {}; for (const [id, x] of people()) {
+    if (g.tn[id]) continue; const base = String(x.n).trim().slice(0, 12) || "Jemand"; let t = base, i = 2; const used = y => players.some(p => p.name.toLowerCase() === y.toLowerCase()); while (used(t)) t = base + " " + i++;
+    g.tn[id] = t; players.push({ name: t, laid: 0 });
+  }
 }
 function readTower() {
   if (!tower) return; let S; try { S = tower.f.contentWindow.stapeln.S; } catch { S = null; }
   if (!S) { if (++tower.n === 12) toast("Der Turm lädt nicht. Prüfe das Internet."); return; }
-  const b = {}; g.tr = {}; for (const [id, n] of Object.entries(g.tn)) { const p = S.players.find(x => x.name === n); if (!p) continue; const raw = (p.laid || 0) * 2 + (p.perf || 0) * 5 - (p.crash || 0) * 10; b[id] = Math.min(999, Math.max(0, raw)); g.tr[id] = [raw, p.top || 0, (p.laid || 0) + (p.lost || 0) + (p.crash || 0)]; }
+  seat(S.players); const b = {}; g.tr = {}; for (const [id, n] of Object.entries(g.tn)) { const p = S.players.find(x => x.name === n); if (!p) continue; const raw = (p.laid || 0) * 2 + (p.perf || 0) * 5 - (p.crash || 0) * 10; b[id] = Math.min(999, Math.max(0, raw)); g.tr[id] = [raw, p.top || 0, (p.laid || 0) + (p.lost || 0) + (p.crash || 0)]; }
   g.tb = g.tb || {}; if (JSON.stringify(b) !== JSON.stringify((g.tb[g.id] || {}).b)) { g.tb[g.id] = { b }; save(); tell(); }
 }
-// Zurück aus dem Turm: Ab drei Leuten gleich die Teams vorschlagen
-function leaveTower() { closeTower(); if (canTower() && g.phase === "door" && people().size > 2 && Object.values(g.tr || {}).some(x => x[2])) teamSheet(); }
+const built = id => ((g.tr || {})[id] || [0, 0, 0])[2] > 0, anyBuilt = () => [...people().keys()].some(built);
+// Zurück aus dem Turm mitten im Spiel: Ab drei Leuten Teams vorschlagen, falls es noch keine gibt
+function leaveTower() { closeTower(); if (g.phase === "door" && !teams().length && people().size > 2 && anyBuilt()) teamSheet(); }
+// Turm am Anfang: „Fertig“ führt direkt zu den Teams
+function towerDone() {
+  readTower(); const idle = [...people()].filter(([id]) => !built(id)).map(([, x]) => x.n), go = () => { closeTower(true); toTeams(); };
+  idle.length ? ask("Schon fertig?", `${names(idle)} ${idle.length > 1 ? "waren" : "war"} noch nicht dran.`, "Trotzdem Teams bilden", go) : go();
+}
+const toTeams = () => people().size > 2 ? teamSheet() : towerOver();
+// Der Turm ist vorbei: Alle Handys gehen weiter zum ersten Türchen
+function towerOver() { g.td = 1; closeSheet(); to("door"); }
+const towerArt = () => art(`<svg class="stack" viewBox="0 0 200 150" aria-hidden="true"><path d="M100 4l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z" fill="#ffd06a"/><g transform="rotate(-4 100 52)"><rect x="76" y="36" width="48" height="32" rx="4" fill="#5fbf97"/><path d="M96 36h8v32h-8z" fill="#fff9ed"/></g><g transform="rotate(3 100 86)"><rect x="60" y="69" width="80" height="34" rx="4" fill="#c8322b"/><path d="M95 69h10v34H95zM60 82h80v8H60z" fill="#ffd06a"/></g><rect x="46" y="104" width="108" height="38" rx="4" fill="#7ea6ea"/><path d="M93 104h14v38H93z" fill="#fff9ed"/><path d="M14 143h172" stroke="#fff" stroke-width="7" stroke-linecap="round"/></svg>`);
+function turm() {
+  const con = connLine(), note = h("p", { class: "center note", role: "status" }), away = () => cfg.people.filter((_, i) => i !== g.pi && !Object.values(g.known).some(k => k.pi === i));
+  const go = btn("main", "", () => { if (anyBuilt()) return toTeams(); const w = away(); w.length ? ask("Schon anfangen?", `${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht dabei.`, "Trotzdem anfangen", openTower) : openTower(); });
+  const more = btn("second", "", () => anyBuilt() ? openTower() : teamSheet()), skip = btn("link", "Ohne Turm weiter", () => mates().length ? ask("Ohne Turm weiter?", "Dann gibt es keine Teams und jeder spielt für sich. Das gilt für alle.", "Für alle weiter", towerOver) : towerOver()), low = foot(go, more, skip);
+  scene("dim"); show(h("div", { class: "top" }, h("span", null, "Erst der Turm"), iconBtn("menu", "Menü", menu)), towerArt(), h("p", { class: "lead center" }, "Ein Handy geht reihum, jeder legt drei Teile."), h("p", { class: "dim small center" }, "Danach kommt der Beste mit dem Schlechtesten ins Team, der Zweitbeste mit dem Zweitschlechtesten."), con, note, low);
+  live = () => {
+    con.upd(); const busy = mates().find(p => p.tw), mine = anyBuilt(), other = !mine && mates().find(p => g.tb && g.tb[p.id] && Object.values(g.tb[p.id].b).length), w = away(), many = people().size > 2;
+    low.hidden = !!busy; put(go, mine ? many ? "Teams bilden" : "Weiter zum ersten Türchen" : "Turm bauen"); more.hidden = !mine && !many; put(more, mine ? "Weiter am Turm bauen" : "Teams selbst auswählen");
+    put(note, busy ? `Das Handy von ${busy.n} geht gerade reihum. Danach siehst du hier dein Team.` : other ? `${other.n} hat den Turm auf dem Handy und bildet gleich die Teams.` : w.length ? `Es ${w.length > 1 ? "fehlen" : "fehlt"} noch ${names(w)}.` : mates().length ? "Alle da? Dann startet einer den Turm." : ""); note.hidden = !note.textContent;
+  }; live();
+}
 function closeTower(quiet) { if (!tower) return; readTower(); clearInterval(tower.timer); tower.el.remove(); tower = null; tell(); if (quiet !== true) towerToast(); }
 
 /* ---------- Teams aus der Turm-Rangliste ---------- */
@@ -492,14 +548,22 @@ function takeTeams(x) {
   g.tm = { v: x.v, t }; if (mine !== now) { toast(t.length ? teamText() : "Die Teams sind aufgelöst"); if (live) setTimeout(() => live && live()); }
 }
 function setTeams(t) { g.tm = { v: ((g.tm && g.tm.v) || 0) + 1, t }; save(); tell(); closeSheet(); toast(t.length ? teamText() : "Die Teams sind aufgelöst"); if (live) live(); }
-// Reihenfolge im Turm: erst Punkte, dann der höchste eigene Stein. Wer nicht gebaut hat, steht hinten.
-const towerRank = () => [...people().keys()].sort((a, b) => { const x = (g.tr || {})[a] || [-1e6, 0], y = (g.tr || {})[b] || [-1e6, 0]; return y[0] - x[0] || y[1] - x[1] || (a < b ? -1 : 1); });
-function teamSheet() {
-  const all = people(), rank = towerRank(), t = pairTeams(rank), idle = rank.filter(id => !((g.tr || {})[id] || [0, 0, 0])[2]).map(id => all.get(id).n);
-  openSheet("team", "Teams für Stadt, Land", h("p", null, "Aus der Turm-Rangliste: Erster mit Letztem, Zweiter mit Vorletztem und so weiter."),
-    h("div", { class: "who teams" }, t.map((l, i) => h("div", { class: "p" }, h("div", { class: "duo" }, l.map(id => avatar(all.get(id).v, "s"))), h("span", null, h("b", null, names(l.map(id => all.get(id).n))), h("small", null, l.map(id => `${rank.indexOf(id) + 1}. im Turm`).join(", ")))))),
-    idle.length > 0 && h("p", { class: "dim small" }, `${names(idle)} ${idle.length > 1 ? "waren" : "war"} im Turm noch nicht dran.`),
-    btn("main", "So spielen", () => setTeams(t)), btn("second", teams().length ? "Teams auflösen" : "Ohne Teams weiter", () => teams().length ? setTeams([]) : closeSheet()));
+// Reihenfolge im Turm: Punkte pro Teil, damit eine Extrarunde nichts verzerrt, dann der höchste eigene Stein. Wer nicht gebaut hat, steht hinten.
+const avg = x => x[2] ? x[0] / x[2] : -1e6;
+const towerRank = () => [...people().keys()].sort((a, b) => { const x = (g.tr || {})[a] || [-1e6, 0], y = (g.tr || {})[b] || [-1e6, 0]; return avg(y) - avg(x) || y[1] - x[1] || (a < b ? -1 : 1); });
+function teamSheet(fresh) {
+  const all = people(), rank = towerRank(), had = teams().length > 0, ranked = anyBuilt(); let sel = null;
+  let t = had && !fresh ? teams().map(l => l.filter(id => all.has(id))).filter(l => l.length) : pairTeams(rank); for (const id of all.keys()) if (!t.flat().includes(id)) t.push([id]);
+  const box = h("div", { class: "teams" }), at = id => t.find(l => l.includes(id));
+  const tap = id => () => {
+    if (!sel || sel === id) sel = sel ? null : id;
+    else { const a = at(sel), b = at(id), i = a.indexOf(sel), k = b.indexOf(id); a[i] = id; b[k] = sel; sel = null; } draw();
+  };
+  const draw = () => box.replaceChildren(...t.map((l, i) => h("div", { class: "tm" }, h("small", null, `Team ${i + 1}`), h("div", null, l.map(id => btn("face", [avatar(all.get(id).v, "s"), h("b", null, all.get(id).n), ranked && h("small", null, built(id) ? `${rank.indexOf(id) + 1}. im Turm` : "nicht gebaut")], tap(id), { "aria-pressed": String(sel === id) })),
+    sel && at(sel) !== l && l.length < 4 && btn("plus", "+", () => { const a = at(sel); a.splice(a.indexOf(sel), 1); l.push(sel); t = t.filter(x => x.length); sel = null; draw(); }, { "aria-label": `In Team ${i + 1} verschieben` })))));
+  draw(); const start = g.phase === "turm", none = () => { if (had) setTeams([]); closeSheet(); if (start) towerOver(); };
+  openSheet("team", had ? "Eure Teams" : "Teams für Stadt, Land", h("p", { class: "dim small" }, "Passt etwas nicht? Tippe zwei Personen an, dann tauschen sie den Platz."), box,
+    btn("main", had ? "Teams übernehmen" : "So spielen", () => { setTeams(t); if (start) towerOver(); }), had && !fresh && ranked && btn("second", "Neu aus dem Turm bilden", () => teamSheet(true)), btn("link", had ? "Teams auflösen" : "Ohne Teams spielen", none));
 }
 
 /* ---------- Schnee, bei der Siegerehrung goldenes Konfetti ---------- */

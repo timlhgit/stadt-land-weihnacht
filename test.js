@@ -1,6 +1,6 @@
 const a = require("node:assert"), L = require("./logic.js");
 for (let seed = 0; seed < 3000; seed++) {
-  const n = 1 + seed % 12, c = L.clean({ ...L.DEFAULTS, seed: seed * 1431655, rounds: 1 + seed % 24, perRound: n, cats: [...L.PRESETS.slice(0, n), "Typisch Jürgen 🎄 <b>"], ownJokers: ["Mit links"] });
+  const n = 1 + seed % 12, c = L.clean({ ...L.DEFAULTS, seed: seed * 1431655, rounds: 1 + seed % 24, perRound: n, cats: [...L.PRESETS.slice(0, n), "Typisch Jürgen 🎄 <b>"], ownJokers: ["Mit links"], people: seed % 3 ? ["Jürgen", "Zoë", "Oma Lü"].slice(0, seed % 4) : [] });
   const d = L.decode(L.encode(c)); a.deepEqual(d, c); const p = L.plan(d); a.deepEqual(p, L.plan(c));
   a.equal(p.length, c.rounds); a.equal(new Set(p.map(x => x.letter)).size, c.rounds);
   for (const r of p) { a.equal(new Set(r.cats).size, c.perRound); a.ok(!/[QXY]/.test(r.letter)); }
