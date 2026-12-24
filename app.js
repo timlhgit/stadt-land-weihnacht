@@ -177,7 +177,7 @@ function state(ask) {
   // Antworten gehen erst raus, wenn die Zeit um ist. Vorher kann niemand spicken.
   for (const i of [g.cur, g.cur - 1]) { const x = g.r[i]; if (x && x.f) rs[i] = { a: rounds[i].cats.map((_, k) => (x.a[k] || "").slice(0, 80)), z: Object.keys(x.m || {}).filter(k => x.m[k] && x.s[k] === 0).map(Number) }; }
   const x = g.r[g.cur], w = g.phase === "write";
-  return { id: g.id, t: Date.now(), n: g.name, v: g.av, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask, tw: !!tower, tb: (g.tb || {})[g.id] || null, tm: g.tm || null, td: !!g.td, pi: g.pi ?? -1, pt: g.pt || 0, hr: Object.values(peers).filter(p => Date.now() - p.seen < 7000).map(p => p.id).slice(0, 40) };
+  return { id: g.id, t: Date.now(), n: g.name, v: g.av, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask, tw: !!tower, tb: (g.tb || {})[g.id] || null, tm: g.tm || null, td: !!g.td, dn: g.r.some(x => x && x.done), pi: g.pi ?? -1, pt: g.pt || 0, hr: Object.values(peers).filter(p => Date.now() - p.seen < 7000).map(p => p.id).slice(0, 40) };
 }
 // Letzte Nachricht beim Gehen: mehrfach senden, denn einzelne können verloren gehen.
 function farewell(extra, secs) {
@@ -205,15 +205,21 @@ function hear(m) {
   p.tw = m.tw === true;
   if (m.tb && m.tb.b && typeof m.tb.b === "object") { const b = {}, was = towerPoints(); for (const [k, v] of Object.entries(m.tb.b).slice(0, 40)) if (k.length <= 20) b[k] = clamp(v, 0, 999, 0); (g.tb = g.tb || {})[p.id] = { b }; if (!p.tw && old && old.tw) towerToast(); else if (was !== towerPoints() && live) live(); }
   takeTeams(m.tm);
-  if (INGAME.includes(p.ph)) { g.known[p.id] = { n: p.n, v: p.v, p: clamp(m.tot, 0, 99999, 0), pi: p.pi }; dropGhosts(p.pi, p.id); } else if (p.ph === "lobby") delete g.known[p.id];
+  if (INGAME.includes(p.ph)) { g.known[p.id] = { n: p.n, v: p.v, p: clamp(m.tot, 0, 99999, 0), pi: p.pi, d: m.dn === true }; dropGhosts(p.pi, p.id); } else if (p.ph === "lobby") delete g.known[p.id];
   if (m.td === true && !g.td) { g.td = 1; if (g.phase === "turm") { closeSheet(); to("door"); } }
   // Zwei Handys mit derselben Person: Wer zuletzt gewählt hat, behält sie. Das gilt nur, solange noch nichts gewertet ist.
   if (p.pi >= 0 && p.pi === g.pi && INGAME.includes(p.ph) && ["turm", "door"].includes(g.phase) && !g.r.some(x => x && x.done) && (p.pt > g.pt || (p.pt === g.pt && p.id > g.id))) { g.pi = -1; closeSheet(); toast(`${p.n} spielt jetzt auf einem anderen Handy.`); to("lobby"); }
   save(); if (m.q === true && Date.now() - answered > 400) { answered = Date.now(); setTimeout(tell, Math.random() * 250); }
   sync();
 }
-// Hat jemand den Link in einem zweiten Browser geöffnet, bleibt vom ersten nur ein Geist ohne Punkte.
-function dropGhosts(pi, id) { if (pi < 0) return; const on = new Set(mates().map(p => p.id)); for (const [k, v] of Object.entries(g.known)) if (k !== id && v.pi === pi && !v.p && !on.has(k)) delete g.known[k]; }
+// Öffnet jemand den Link in einem zweiten Browser, übernimmt der den Platz: Team und Turm-Punkte ziehen um, solange noch keine Runde gewertet ist.
+function dropGhosts(pi, id) {
+  if (pi < 0) return; const on = new Set(mates().map(p => p.id));
+  for (const [k, v] of Object.entries(g.known)) if (k !== id && v.pi === pi && !v.d && !on.has(k)) {
+    delete g.known[k]; for (const o of [g.tn, g.tr, ...Object.values(g.tb || {}).map(x => x.b)]) if (o && o[k] != null) { if (o[id] == null) o[id] = o[k]; delete o[k]; }
+    if (teams().flat().includes(k)) g.tm = { ...g.tm, v: g.tm.v + 1, t: teams().map(l => l.map(x => x === k ? id : x).filter((x, i, a) => a.indexOf(x) === i)) };
+  }
+}
 // Runde neu starten: Eine höhere Versionsnummer gewinnt, alte Nachrichten zählen nicht mehr.
 function resetRound(i, v, who) {
   g.k[i] = v; g.r[i] = null; Object.values(peers).forEach(p => { delete p.r[i]; }); if (!INGAME.includes(g.phase)) return save();
@@ -547,9 +553,11 @@ const teamText = () => { const m = myTeam(); return !teams().length ? "" : m && 
 function takeTeams(x) {
   if (!x || !Array.isArray(x.t) || !Number.isSafeInteger(x.v) || x.v < 1) return; const t = x.t.slice(0, 20).filter(Array.isArray).map(l => l.slice(0, 4).filter(i => typeof i === "string" && i.length <= 20)).filter(l => l.length), mine = JSON.stringify(t), now = JSON.stringify(teams());
   if (g.tm && (x.v < g.tm.v || (x.v === g.tm.v && mine <= now))) return;
-  g.tm = { v: x.v, t }; if (mine !== now) { toast(t.length ? teamText() : "Die Teams sind aufgelöst"); if (live) setTimeout(() => live && live()); }
+  // Die Namen kommen mit, damit das Team auch stimmt, wenn ein Handy gerade gesperrt oder neu dabei ist
+  g.tm = { v: x.v, t, n: {} }; for (const id of t.flat()) { const e = x.n && Array.isArray(x.n[id]) ? x.n[id] : null; if (!e) continue; const n = text(e[0], 24) || "Jemand", v = clamp(e[1], 0, AVATARS.length - 1, 0), pi = clamp(e[2] ?? -1, -1, cfg.people.length - 1, -1); g.tm.n[id] = [n, v, pi]; if (id !== g.id && !g.known[id] && !(pi >= 0 && (pi === g.pi || Object.values(g.known).some(k => k.pi === pi)))) g.known[id] = { n, v, p: 0, pi }; }
+  if (mine !== now) { toast(t.length ? teamText() : "Die Teams sind aufgelöst"); if (live) setTimeout(() => live && live()); }
 }
-function setTeams(t) { g.tm = { v: ((g.tm && g.tm.v) || 0) + 1, t }; save(); tell(); closeSheet(); toast(t.length ? teamText() : "Die Teams sind aufgelöst"); if (live) live(); }
+function setTeams(t) { const all = people(); g.tm = { v: ((g.tm && g.tm.v) || 0) + 1, t, n: Object.fromEntries(t.flat().map(id => [id, [all.get(id).n, all.get(id).v, id === g.id ? g.pi ?? -1 : g.known[id].pi ?? -1]])) }; save(); tell(); closeSheet(); toast(t.length ? teamText() : "Die Teams sind aufgelöst"); if (live) live(); }
 // Reihenfolge im Turm: Punkte pro Teil, damit eine Extrarunde nichts verzerrt, dann der höchste eigene Stein. Wer nicht gebaut hat, steht hinten.
 const avg = x => x[2] ? x[0] / x[2] : -1e6;
 const towerRank = () => [...people().keys()].sort((a, b) => { const x = (g.tr || {})[a] || [-1e6, 0], y = (g.tr || {})[b] || [-1e6, 0]; return avg(y) - avg(x) || y[1] - x[1] || (a < b ? -1 : 1); });
