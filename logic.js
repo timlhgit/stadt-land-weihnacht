@@ -92,4 +92,10 @@ function ranking(rows) {
   const s = [...rows].sort((a, b) => b.p - a.p);
   return s.map(x => ({ ...x, rank: 1 + s.filter(y => y.p > x.p).length }));
 }
-if (typeof module !== "undefined") module.exports = { PRESETS, DEFAULTS, clean, encode, decode, plan, roundPoints, ranking, suggest };
+// Teams aus der Rangliste: Erster mit Letztem, Zweiter mit Vorletztem. Bei ungerader Zahl kommt die mittlere Person
+// zum innersten Paar. Nur bei drei Leuten spielt sie allein, sonst gäbe es keinen Gegner.
+function pairTeams(ids) {
+  const l = [...ids], t = []; while (l.length > 1) t.push([l.shift(), l.pop()]);
+  if (l.length) t.length > 1 ? t.at(-1).push(l[0]) : t.push([l[0]]); return t;
+}
+if (typeof module !== "undefined") module.exports = { pairTeams, PRESETS, DEFAULTS, clean, encode, decode, plan, roundPoints, ranking, suggest };

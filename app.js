@@ -36,7 +36,7 @@ const doorBox = (leaf, letter) => h("div", { class: "doorwrap" }, h("div", { cla
 const COLORS = ["#c8322b", "#1d6a50", "#d08a1c", "#5a4bb0", "#1c78a8", "#b04482", "#6b7a2a", "#8a4b2c"];
 const figure = v => AVATARS[clamp(v, 0, AVATARS.length - 1, 0)];
 const avatar = (v, cls) => art(`<svg class="av ${cls || ""}" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="${figure(v)[1]}"/>${figure(v)[2]}</svg>`);
-const sledArt = (i, v) => art(`<svg viewBox="0 -20 66 66" aria-hidden="true"><path d="M4 40h50q9 0 8-11" fill="none" stroke="#33201f" stroke-width="3.500" stroke-linecap="round"/><path d="M15 32v8M45 32v8" stroke="#33201f" stroke-width="3"/><g transform="translate(9 -17) scale(.72)">${figure(v)[2]}</g><path d="M5 18q2 14 12 15h32q8-1 8-13-7 6-16 4-6 4-20 1Q9 25 5 18z" fill="${COLORS[i % 8]}"/></svg>`);
+const sledArt = (i, v, vs) => art(`<svg viewBox="0 -20 66 66" aria-hidden="true"><path d="M4 40h50q9 0 8-11" fill="none" stroke="#33201f" stroke-width="3.500" stroke-linecap="round"/><path d="M15 32v8M45 32v8" stroke="#33201f" stroke-width="3"/>${(vs && vs.length > 1 ? vs : [v]).map((f, k, l) => `<g transform="${l.length < 2 ? "translate(9 -17) scale(.72)" : l.length < 3 ? `translate(${1 + k * 25} -9) scale(.56)` : `translate(${k * 17} -2) scale(.42)`}">${figure(f)[2]}</g>`).join("")}<path d="M5 18q2 14 12 15h32q8-1 8-13-7 6-16 4-6 4-20 1Q9 25 5 18z" fill="${COLORS[i % 8]}"/></svg>`);
 const calm = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
 // Fester App-Rahmen: Kopf- und Fußleiste bleiben stehen, nur der Inhalt dazwischen scrollt.
 function show(...kids) {
@@ -52,7 +52,8 @@ const foot = (...kids) => h("div", { class: "foot" }, kids), clearFoot = (...kid
 const goTo = to => { intent = true; if (location.hash.slice(1) === to) { intent = false; boot(); } else location.hash = to; };
 const bar = (title, back, ...more) => h("div", { class: "top nav" }, iconBtn("back", "Zurück", back), h("h2", null, title), more.length ? more : h("span", { class: "sp" }));
 const save = () => store.set("g-" + code, g);
-const total = () => g.r.reduce((s, x, i) => s + (x && x.done ? roundPoints(rounds[i], x.s, x.b) : 0), 0);
+const towerPoints = () => Object.values(g.tb || {}).reduce((s, t) => s + (t.b[g.id] || 0), 0);
+const total = () => g.r.reduce((s, x, i) => s + (x && x.done ? roundPoints(rounds[i], x.s, x.b) : 0), 0) + towerPoints();
 const rd = i => g.r[i] || (g.r[i] = { a: [], s: [], b: false, l: rounds[i].letter, done: false });
 const link = () => location.href.split("#")[0] + "#" + code;
 
@@ -138,7 +139,7 @@ const PAGES = {
 /* ---------- Spiel ---------- */
 const newGame = host => ({ host, name: store.get("name", ""), av: store.get("av", Math.floor(Math.random() * AVATARS.length)), cur: 0, phase: host ? "share" : "lobby", r: [], award: null });
 function boot() {
-  closeSheet(); if (net) net.close(); net = null; peers = {}; g = null;
+  if (tower) closeTower(true); closeSheet(); if (net) net.close(); net = null; peers = {}; g = null;
   code = location.hash.slice(1); const lv = !code ? 0 : code.startsWith("einrichten") ? 1 : 2; nav = lv < level ? "back" : "fwd"; level = lv;
   if (!code) { document.title = DEFAULTS.title; return home(); }
   if (code.startsWith("einrichten")) return setup();
@@ -164,7 +165,7 @@ function state(ask) {
   // Antworten gehen erst raus, wenn die Zeit um ist. Vorher kann niemand spicken.
   for (const i of [g.cur, g.cur - 1]) { const x = g.r[i]; if (x && x.f) rs[i] = { a: rounds[i].cats.map((_, k) => (x.a[k] || "").slice(0, 80)), z: Object.keys(x.m || {}).filter(k => x.m[k] && x.s[k] === 0).map(Number) }; }
   const x = g.r[g.cur], w = g.phase === "write";
-  return { id: g.id, t: Date.now(), n: g.name, v: g.av, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask, hr: Object.values(peers).filter(p => Date.now() - p.seen < 7000).map(p => p.id).slice(0, 40) };
+  return { id: g.id, t: Date.now(), n: g.name, v: g.av, ph: g.phase, cur: g.cur, l: w ? x.l : "", left: w ? g.end - Date.now() : 0, st: w && !!g.st, tot: total(), r: rs, aw: g.phase === "race" ? g.award : null, at: g.at || 0, k: g.k, ov: g.over || 0, q: !!ask, tw: !!tower, tb: (g.tb || {})[g.id] || null, tm: g.tm || null, hr: Object.values(peers).filter(p => Date.now() - p.seen < 7000).map(p => p.id).slice(0, 40) };
 }
 // Letzte Nachricht beim Gehen: mehrfach senden, denn einzelne können verloren gehen.
 function farewell(extra, secs) {
@@ -188,7 +189,10 @@ function hear(m) {
   if (m.k && typeof m.k === "object") rounds.forEach((_, i) => { if (m.k[i]) p.k[i] = clamp(m.k[i], 0, 999, 0); });
   rounds.forEach((_, i) => { if (ver(p, i) > ver(g, i)) resetRound(i, ver(p, i), p.n); });
   if (m.r && typeof m.r === "object") for (const [i, v] of Object.entries(m.r)) if (rounds[i] && v && Array.isArray(v.a) && ver(p, i) === ver(g, i)) { p.r[i] = { a: rounds[i].cats.map((_, k) => text(v.a[k], 80)), z: Array.isArray(v.z) ? v.z : [] }; suggestFor(+i); }
-  if (Array.isArray(m.aw)) p.aw = m.aw.slice(0, 40).map(a => ({ n: text(a && a.n, 24), p: a && a.p !== "" ? clamp(a.p, 0, 99999, 0) : "", v: clamp(a && a.v, 0, AVATARS.length - 1, 0), own: false }));
+  if (Array.isArray(m.aw)) p.aw = m.aw.slice(0, 40).map(a => ({ n: text(a && a.n, 90), vs: Array.isArray(a && a.vs) ? a.vs.slice(0, 4).map(v => clamp(v, 0, AVATARS.length - 1, 0)) : null, p: a && a.p !== "" ? clamp(a.p, 0, 99999, 0) : "", v: clamp(a && a.v, 0, AVATARS.length - 1, 0), own: false }));
+  p.tw = m.tw === true;
+  if (m.tb && m.tb.b && typeof m.tb.b === "object") { const b = {}, was = towerPoints(); for (const [k, v] of Object.entries(m.tb.b).slice(0, 40)) if (k.length <= 20) b[k] = clamp(v, 0, 999, 0); (g.tb = g.tb || {})[p.id] = { b }; if (!p.tw && old && old.tw) towerToast(); else if (was !== towerPoints() && live) live(); }
+  takeTeams(m.tm);
   if (INGAME.includes(p.ph)) g.known[p.id] = { n: p.n, v: p.v, p: clamp(m.tot, 0, 99999, 0) };
   save(); if (m.q === true && Date.now() - answered > 400) { answered = Date.now(); setTimeout(tell, Math.random() * 250); }
   sync();
@@ -248,7 +252,7 @@ function connLine() {
     crew.hidden = !l.length || (l.length === 1 && me); if (sig !== was) { was = sig; crew.replaceChildren(...l.map(p => h("div", { class: "mate" + (p.ok ? " ok" : "") }, avatar(p.v, "s"), h("span", null, p.n)))); }
   }; e.upd(); return e;
 }
-function render() { if (sheet && sheet.kind === "ask") closeSheet(); ({ share, lobby, door, pick, write, score, final, award, race })[g.phase](); }
+function render() { if (tower && !canTower()) closeTower(); if (sheet && sheet.kind === "ask") closeSheet(); ({ share, lobby, door, pick, write, score, final, award, race })[g.phase](); }
 const top = () => h("div", { class: "top" }, h("span", { class: "num" }, `Runde ${g.cur + 1} von ${cfg.rounds}`), h("span", { class: "pill num", "aria-label": `Deine Punkte: ${total()}` }, String(total())), iconBtn("menu", "Menü", menu));
 function qrBox() {
   const q = qrcode(0, "L"); q.addData(link()); q.make();
@@ -281,15 +285,15 @@ function jokerCard(p) {
 function door() {
   const p = rounds[g.cur], con = connLine(), note = h("p", { class: "center note", role: "status" }); let used = false;
   const open = () => { if (used || g.phase !== "door") return; used = true; sound(0); p.joker === 3 ? to("pick") : start(letterOf(g.cur)); };
-  const late = () => mates().filter(q => ["write", "score"].includes(q.ph)).map(q => q.n);
+  const late = () => mates().filter(q => q.tw || ["write", "score"].includes(q.ph)).map(q => q.n);
   const leaf = btn("door", doorArt(g.cur + 1), () => { const w = late(); w.length ? ask("Schon öffnen?", `${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht so weit.`, "Trotzdem öffnen", open) : open(); }, { "aria-label": "Türchen öffnen" });
   const bulbs = rounds.map((_, i) => { const x = g.r[i], d = x && x.done; return h("span", { class: "bulb" + (d ? " d" : "") + (i === g.cur ? " c" : "") }, d ? x.l : String(i + 1)); });
   const per = Math.ceil(bulbs.length / Math.ceil(bulbs.length / 8)), wires = []; while (bulbs.length) wires.push(h("div", { class: "wire" }, bulbs.splice(0, per)));
-  scene("door"); show(top(), h("div", { class: "lights", "aria-hidden": "true" }, wires), jokerCard(p),
-    note, con, h("div", { class: "grow" }), doorBox(leaf));
+  const team = h("p", { class: "team" }), bonus = btn("bonus", "Bonusrunde: Turm bauen", towerInfo); scene("door"); show(top(), h("div", { class: "lights", "aria-hidden": "true" }, wires), jokerCard(p),
+    note, con, team, bonus, h("div", { class: "grow" }), doorBox(leaf));
   live = () => {
-    const w = late(), picking = mates().find(q => q.ph === "pick" && q.cur === g.cur); con.upd(); const pill = app.querySelector(".pill"); if (pill) put(pill, total());
-    put(note, !mates().length ? "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig." : picking ? `${picking.n} tippt gerade den Buchstaben ein.` : w.length ? `Wir warten noch auf ${names(w)}.` : "Alle bereit! Einer tippt aufs Türchen, dann geht es bei allen los.");
+    team.hidden = !teams().length; bonus.hidden = !team.hidden; put(team, teamText()); const w = late(), picking = mates().find(q => q.ph === "pick" && q.cur === g.cur); con.upd(); const pill = app.querySelector(".pill"); if (pill) put(pill, total());
+    put(note, !mates().length ? "Zählt gemeinsam runter und öffnet das Türchen gleichzeitig." : picking ? `${picking.n} tippt gerade den Buchstaben ein.` : mates().some(q => q.tw) ? `Turm-Runde! Das Handy von ${mates().find(q => q.tw).n} geht reihum.` : w.length ? `Wir warten noch auf ${names(w)}.` : "Alle bereit! Einer tippt aufs Türchen, dann geht es bei allen los.");
   }; live();
 }
 function pick() {
@@ -347,15 +351,23 @@ function score() {
     put(lead, some ? "Die Punkte sind schon ausgerechnet. Zählt deine Antwort nicht, tippe bei dir auf 0. Dann stimmt es auch bei den anderen." : w.length ? `Antworten von ${names(w)} kommen gleich.` : manual);
   }; live();
 }
-function awardList() { const l = Object.entries(g.known).map(([, k]) => ({ n: k.n, v: k.v || 0, p: k.p, own: false })); return [{ n: g.name, v: g.av, p: total() }, ...l]; }
+// Mit Teams zählt der Schnitt pro Kopf, damit auch Dreierteams und einzelne Personen fair verglichen werden.
+function awardList() {
+  const all = people(), t = teams(); if (!t.length) return soloList();
+  const rest = [...all.keys()].filter(id => !t.flat().includes(id)).map(id => [id]);
+  return [...t, ...rest].map(ids => ids.map(id => all.get(id)).filter(Boolean)).filter(m => m.length).map(m => ({ n: names(m.map(x => x.n)), v: m[0].v, vs: m.map(x => x.v).slice(0, 4), p: Math.round(m.reduce((s, x) => s + x.p, 0) / m.length), own: false }));
+}
+function soloList() { const l = Object.entries(g.known).map(([, k]) => ({ n: k.n, v: k.v || 0, p: k.p, own: false })); return [{ n: g.name, v: g.av, p: total() }, ...l]; }
 function final() {
   const con = connLine(), note = h("p", { class: "lead", role: "status" }), go = btn("main", "Siegerehrung für alle starten", () => {
     const w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); const run = () => { g.award = awardList(); g.at = Date.now(); to("race"); }; w.length ? ask("Schon starten?", `${names(w)} ${w.length > 1 ? "sind" : "ist"} noch nicht fertig.`, "Trotzdem starten", run) : run();
   }), hand = btn(g.host ? "main" : "second", "Punkte aller eintragen", () => { if (Object.keys(g.known).length) g.award = awardList(); to("award"); });
   const missing = rounds.filter((_, i) => !(g.r[i] && g.r[i].done)).length;
-  scene("end"); show(h("div", { class: "top" }, h("span", null, "Endstand"), iconBtn("menu", "Menü", menu)), h("div", { class: "ball" }, avatar(g.av, "m"), h("h2", null, g.name), h("div", { class: "big num" }, String(total())), h("p", null, "Punkte")),
-    h("div", { class: "paper sum" }, note, con, missing > 0 && h("p", { class: "dim small" }, `Nicht gewertete Runden: ${missing}`)), clearFoot(go, hand));
+  const big = h("div", { class: "big num" }, String(total())), extra = h("p", { class: "dim small" }), team = h("p", { class: "team" });
+  scene("end"); show(h("div", { class: "top" }, h("span", null, "Endstand"), iconBtn("menu", "Menü", menu)), h("div", { class: "ball" }, avatar(g.av, "m"), h("h2", null, g.name), big, h("p", null, "Punkte")),
+    h("div", { class: "paper sum" }, note, con, team, extra, missing > 0 && h("p", { class: "dim small" }, `Nicht gewertete Runden: ${missing}`)), clearFoot(go, hand));
   live = () => {
+    team.hidden = !teams().length; put(team, teamText()); put(big, String(total())); extra.hidden = !towerPoints(); put(extra, `Davon ${towerPoints()} aus der Turm-Runde`);
     const l = Object.values(g.known), w = mates().filter(p => !["final", "award", "race"].includes(p.ph)).map(p => p.n); con.upd(); go.hidden = !l.length; hand.className = l.length ? "second" : g.host ? "main" : "second"; put(hand, l.length ? "Punkte ändern" : "Punkte aller eintragen");
     put(note, w.length ? `Wir warten noch auf ${names(w)}.` : l.length ? "Alle fertig! Einer startet die Siegerehrung für alle." : g.host ? "Lass dir von allen die Punkte sagen und starte die Siegerehrung." : "Sag deine Punkte an. Die Siegerehrung läuft auf dem Handy, das das Spiel eingerichtet hat.");
   }; live();
@@ -370,17 +382,18 @@ function award() {
   box.append(...g.award.map(row));
   scene("dim"); show(bar("Punkte aller", () => { nav = "back"; to("final"); }, iconBtn("menu", "Menü", menu)), h("p", { class: "dim" }, "Trage Namen und Endstände ein."), box, btn("second", "Weitere Person", () => { const a = { n: "", p: "" }; g.award.push(a); const r = row(a, 1); box.append(r); r.querySelector("input").focus(); ok(); }), foot(go)); ok();
 }
+const faces = (x, c) => x.vs && x.vs.length > 1 ? h("div", { class: "duo" }, x.vs.map(v => avatar(v, "s"))) : avatar(x.v ?? 0, c);
 function race() {
   const rows = g.award.filter(a => a.n.trim() && a.p !== ""), max = Math.max(1, ...rows.map(a => a.p)), rk = ranking(rows), win = rk.filter(x => x.rank === 1).map(x => x.n);
-  const sleds = rows.map((_, i) => h("span", { class: "sled", "aria-hidden": "true" }, sledArt(i, rows[i].v ?? i)));
+  const sleds = rows.map((_, i) => h("span", { class: "sled", "aria-hidden": "true" }, sledArt(i, rows[i].v ?? i, rows[i].vs)));
   const out = h("div", { style: "display:flex;flex-direction:column;gap:16px" });
-  scene("dim"); if (store.get("last", {})?.c === code) store.set("last", null); show(h("div", { class: "top" }, h("span", null, "Siegerehrung"), iconBtn("menu", "Menü", menu)), h("div", { class: "lanes" }, rows.map((a, i) => h("div", { class: "lane" }, h("span", null, a.n), h("div", { class: "track" }, sleds[i])))), out);
+  scene("dim"); if (store.get("last", {})?.c === code) store.set("last", null); show(h("div", { class: "top" }, h("span", null, "Siegerehrung"), iconBtn("menu", "Menü", menu)), teams().length > 0 && h("p", { class: "dim center" }, "Gewertet wird der Schnitt pro Kopf."), h("div", { class: "lanes" }, rows.map((a, i) => h("div", { class: "lane" }, h("span", null, a.n), h("div", { class: "track" }, sleds[i])))), out);
   setTimeout(() => sleds.forEach((s, i) => { s.style.left = rows[i].p / max * 100 + "%"; }), 400);
   setTimeout(() => {
     if (g.phase !== "race" || !out.isConnected) return; sound(2); golden = true;
-    out.append(h("h2", { role: "status" }, win.length > 1 ? `${win.slice(0, -1).join(", ")} und ${win.at(-1)} gewinnen!` : `${win[0]} gewinnt!`),
-      h("div", { class: "podium" }, [rk[1], rk[0], rk[2]].filter(Boolean).map(x => h("div", { class: "pod r" + x.rank }, avatar(x.v ?? 0, "m"), h("span", null, x.n), h("div", null, x.rank + ".", h("small", { class: "num" }, `${x.p} P.`))))),
-      rk.length < 4 ? "" : h("div", { class: "paper" }, rk.slice(3).map(x => h("div", { class: "place" }, h("b", null, x.rank + "."), h("span", { class: "row", style: "overflow-wrap:anywhere" }, avatar(x.v ?? 0, "s"), x.n), h("span", { class: "num" }, `${x.p} P.`)))),
+    out.append(h("h2", { role: "status" }, win.length > 1 || rk[0].vs?.length > 1 ? `${names(win)} gewinnen!` : `${win[0]} gewinnt!`),
+      h("div", { class: "podium" }, [rk[1], rk[0], rk[2]].filter(Boolean).map(x => h("div", { class: "pod r" + x.rank }, faces(x, "m"), h("span", null, x.n), h("div", null, x.rank + ".", h("small", { class: "num" }, `${x.p} P.`))))),
+      rk.length < 4 ? "" : h("div", { class: "paper" }, rk.slice(3).map(x => h("div", { class: "place" }, h("b", null, x.rank + "."), h("span", { class: "row", style: "overflow-wrap:anywhere" }, faces(x, "s"), x.n), h("span", { class: "num" }, `${x.p} P.`)))),
       cfg.endText ? h("h2", { class: "center" }, cfg.endText) : "", btn("main", "Revanche für alle", rematch), btn("second", "Rennen wiederholen", race), btn("second", "Punkte korrigieren", () => to("award")), btn("link", "Neues Spiel einrichten", () => { goTo("einrichten"); }));
     out.scrollIntoView({ behavior: "smooth", block: "start" });
   }, calm() ? 500 : 4000);
@@ -408,20 +421,22 @@ function menu() {
   openSheet("menu", "Menü", list, acts);
   sheet.live = () => {
     const alive = new Set(near().map(p => p.id)), ids = new Set([...Object.keys(g.known), ...near().map(p => p.id)]);
-    const rows = [{ v: g.av, n: g.name + " (du)", p: total(), s: STATUS[g.phase], on: !!net && net.online() }, ...[...ids].map(id => { const p = peers[id], k = g.known[id], on = alive.has(id) && p.ph !== "left"; return { v: (k || p).v || 0, n: (k || p).n, p: k ? k.p : 0, s: on ? STATUS[p.ph] || "" : p && p.ph === "left" ? STATUS.left : "nicht verbunden", on }; })].sort((a, b) => b.p - a.p);
+    const rows = [{ v: g.av, n: g.name + " (du)", p: total(), s: STATUS[g.phase], on: !!net && net.online() }, ...[...ids].map(id => { const p = peers[id], k = g.known[id], on = alive.has(id) && p.ph !== "left"; return { v: (k || p).v || 0, n: (k || p).n, p: k ? k.p : 0, s: on ? (p.tw ? "baut am Turm" : STATUS[p.ph] || "") : p && p.ph === "left" ? STATUS.left : "nicht verbunden", on }; })].sort((a, b) => b.p - a.p);
     const sig = JSON.stringify(rows); if (sig !== was) { was = sig; list.replaceChildren(...rows.map(x => h("div", { class: "p" + (x.on ? " on" : "") }, avatar(x.v, "s"), h("span", null, h("b", null, x.n), h("small", null, x.s)), h("strong", { class: "num" }, String(x.p))))); }
     const x = g.r[g.cur], running = g.phase === "write" || (g.phase === "score" && !(x && x.done)), ended = ["final", "award", "race"].includes(g.phase), anyDone = g.r.some(y => y && y.done);
-    const sa = [running, ended, anyDone, g.phase === "write"].join(); if (sa === wasA) return; wasA = sa;
+    const sa = [canTower(), running, ended, anyDone, g.phase === "write"].join(); if (sa === wasA) return; wasA = sa;
     acts.replaceChildren(
       item("invite", "Mitspieler einladen", "QR-Code und Link zeigen", () => { openSheet("invite", "Mitspieler einladen", invite(), btn("link", "Zurück zum Menü", menu)); }),
       item("edit", "Punkte korrigieren", g.phase === "write" ? "Geht nach dieser Runde" : anyDone ? "Frühere Runden ansehen und ändern" : "Noch keine Runde gewertet", fixes, g.phase === "write" || !anyDone),
-      item("again", "Runde neu starten", running ? "Für alle, mit neuem Buchstaben" : "Geht nur, während eine Runde läuft", () => ask("Runde neu starten?", `Alle Antworten aus Runde ${g.cur + 1} werden gelöscht. Das gilt für alle.`, "Für alle neu starten", () => resetRound(g.cur, ver(g, g.cur) + 1), menu), !running),
+      // Ein Platz für beides, damit „Beenden“ auch auf kleinen Handys sichtbar bleibt
+      canTower() ? item("tower", "Bonusrunde: Turm bauen", "Ein Handy geht reihum, Punkte zählen mit", towerInfo)
+        : item("again", "Runde neu starten", running ? "Für alle, mit neuem Buchstaben" : "Geht nur, während eine Runde läuft", () => ask("Runde neu starten?", `Alle Antworten aus Runde ${g.cur + 1} werden gelöscht. Das gilt für alle.`, "Für alle neu starten", () => resetRound(g.cur, ver(g, g.cur) + 1), menu), !running),
       h("div", { class: "pair" }, item("leave", "Verlassen", "Nur für dich", () => leave(menu)),
       item("end", "Beenden", "Für alle", stopAll)));
   }; sheet.live();
 }
 function leave(back) { ask("Spiel verlassen?", "Die anderen spielen weiter. Über „Weiterspielen“ auf der Startseite kommst du zurück.", "Verlassen", () => { store.set("last", { c: code, t: Date.now() }); farewell({ ph: "left" }, 1.5); goTo(""); }, back); }
-const ACT = { invite: "M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M19 8v6M16 11h6", edit: "M4 20l1-4L16 5l3 3L8 19zM13.500 7.500l3 3", again: "M20 11a8 8 0 10-2 6M20 5v6h-6", leave: "M10 4H5v16h5M14 8l4 4-4 4M18 12H9", end: "M12 3a9 9 0 100 18 9 9 0 000-18zM9 9l6 6M15 9l-6 6" };
+const ACT = { invite: "M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M19 8v6M16 11h6", edit: "M4 20l1-4L16 5l3 3L8 19zM13.500 7.500l3 3", again: "M20 11a8 8 0 10-2 6M20 5v6h-6", tower: "M8 21h8v-5H8zM6 16h12v-5H6zM9 11h6V6H9zM12 6V3", leave: "M10 4H5v16h5M14 8l4 4-4 4M18 12H9", end: "M12 3a9 9 0 100 18 9 9 0 000-18zM9 9l6 6M15 9l-6 6" };
 function fixes() {
   openSheet("fix", "Punkte korrigieren", rounds.map((_, i) => { const x = g.r[i], d = x && x.done, free = !d && !mates().length && !g.over; return h("button", { type: "button", class: "jump num", disabled: !d && !free, onclick: () => { closeSheet(); g.cur = i; to(d ? "score" : "door"); } }, h("span", null, `Runde ${i + 1}${d ? ", " + x.l : ""}`), h("span", null, d ? `${roundPoints(rounds[i], x.s, x.b)} Punkte` : "offen")); }), btn("link", "Zurück zum Menü", menu));
 }
@@ -429,6 +444,62 @@ function stopAll() {
   const ended = ["final", "award", "race"].includes(g.phase), quit = () => { closeSheet(); farewell({ ov: 2 }, 6); forget(); };
   openSheet("ask", "Für alle beenden?", h("p", null, ended ? "Alle kommen zurück zum Start. Der Spielstand wird gelöscht." : "Eine noch nicht ausgewertete Runde zählt nicht mit."),
     !ended && btn("main", "Beenden mit Siegerehrung", finish), btn(ended ? "main" : "second", ended ? "Beenden" : "Ohne Siegerehrung abbrechen", quit), btn("link", "Doch weiterspielen", closeSheet));
+}
+
+/* ---------- Bonusrunde: Weihnachts-Stapeln. Ein Handy geht reihum, die Punkte landen bei allen ---------- */
+// Der Turm liegt unverändert in stapeln/. Er bekommt die Namen über seinen eigenen Speicher und gibt die Zahlen über window.stapeln zurück.
+const TKEY = "weihnachts-stapeln-1", canTower = () => ["door", "final"].includes(g.phase);
+let tower = null;
+const towerToast = () => { const n = towerPoints(); toast(n ? `Turm-Runde: ${n} Bonuspunkte für dich` : "Die Turm-Runde ist vorbei"); if (live) live(); };
+function towerInfo() {
+  const busy = mates().find(p => p.tw);
+  openSheet("tower", "Bonusrunde: Turm bauen", h("p", null, busy ? `${busy.n} hat den Turm gerade offen. Baut am besten dort zusammen weiter.` : "Ihr baut gemeinsam einen Turm. Dieses Handy geht reihum, jeder legt drei Teile."),
+    h("ul", { class: "pts" }, [["+2", "für jedes Teil, das liegen bleibt"], ["+5", "extra für einen perfekten Treffer"], ["−10", "wenn der Turm bei dir umfällt"]].map(x => h("li", null, h("b", { class: "num" }, x[0]), x[1]))),
+    h("p", { class: "dim small" }, "Danach kann das Spiel Teams bilden: Erster mit Letztem, Zweiter mit Vorletztem."), btn(busy ? "second" : "main", busy ? "Trotzdem hier bauen" : "Turm bauen", openTower),
+    Object.values(g.tr || {}).some(x => x[2]) && people().size > 2 ? btn("link", teams().length ? "Teams ansehen oder ändern" : "Teams bilden", teamSheet) : btn("link", "Abbrechen", closeSheet));
+}
+function openTower() {
+  closeSheet(); if (tower) return; let s = null; try { s = JSON.parse(localStorage.getItem(TKEY)); } catch { /* neu anfangen */ }
+  if (!s || s.slw !== code || !Array.isArray(s.players)) { const o = s || {}; s = { slw: code, players: [], shame: [], record: 0, tower: null, lives: 3, turn: null, next: null, sabs: {}, last: null, zone: 0, sleigh: 8, mute: !!o.mute || !!store.get("mute", false), fx: o.fx || "normal", music: o.music !== false, song: 0, leise: 3, rot: !!o.rot }; g.tn = {}; }
+  // Jede Person bekommt genau einen Namen im Turm. Doppelte Namen werden nummeriert.
+  g.tn = g.tn || {}; for (const [id, n] of [[g.id, g.name], ...Object.entries(g.known).map(([k, v]) => [k, v.n])]) {
+    if (g.tn[id]) continue; const base = String(n).trim().slice(0, 12) || "Jemand"; let t = base, i = 2; const used = x => s.players.some(p => p.name.toLowerCase() === x.toLowerCase()); while (used(t)) t = base + " " + i++;
+    g.tn[id] = t; s.players.push({ name: t, laid: 0 });
+  }
+  save(); try { localStorage.setItem(TKEY, JSON.stringify(s)); } catch { /* egal */ }
+  const f = h("iframe", { src: "stapeln/index.html", title: "Weihnachts-Stapeln", allow: "autoplay; fullscreen" }), el = h("div", { class: "tower" }, h("div", { class: "top nav" }, iconBtn("back", "Turm verlassen", leaveTower), h("h2", null, "Turm-Runde"), h("span", { class: "sp" })), f);
+  document.body.append(el); tower = { el, f, n: 0, timer: setInterval(readTower, 1000) }; awake(); tell();
+}
+function readTower() {
+  if (!tower) return; let S; try { S = tower.f.contentWindow.stapeln.S; } catch { S = null; }
+  if (!S) { if (++tower.n === 12) toast("Der Turm lädt nicht. Prüfe das Internet."); return; }
+  const b = {}; g.tr = {}; for (const [id, n] of Object.entries(g.tn)) { const p = S.players.find(x => x.name === n); if (!p) continue; const raw = (p.laid || 0) * 2 + (p.perf || 0) * 5 - (p.crash || 0) * 10; b[id] = Math.min(999, Math.max(0, raw)); g.tr[id] = [raw, p.top || 0, (p.laid || 0) + (p.lost || 0) + (p.crash || 0)]; }
+  g.tb = g.tb || {}; if (JSON.stringify(b) !== JSON.stringify((g.tb[g.id] || {}).b)) { g.tb[g.id] = { b }; save(); tell(); }
+}
+// Zurück aus dem Turm: Ab drei Leuten gleich die Teams vorschlagen
+function leaveTower() { closeTower(); if (canTower() && g.phase === "door" && people().size > 2 && Object.values(g.tr || {}).some(x => x[2])) teamSheet(); }
+function closeTower(quiet) { if (!tower) return; readTower(); clearInterval(tower.timer); tower.el.remove(); tower = null; tell(); if (quiet !== true) towerToast(); }
+
+/* ---------- Teams aus der Turm-Rangliste ---------- */
+// g.tm = { v: Fassung, t: [[id, id], …] }. Die höchste Fassung gilt für alle und wird von jedem Handy weitergesagt.
+const people = () => new Map([[g.id, { n: g.name, v: g.av, p: total() }], ...Object.entries(g.known).map(([id, k]) => [id, { n: k.n, v: k.v || 0, p: k.p }])]);
+const teams = () => (g.tm && g.tm.t) || [];
+const myTeam = () => { const all = people(), t = teams().find(x => x.includes(g.id)); return t ? t.filter(id => id !== g.id && all.has(id)).map(id => all.get(id).n) : null; };
+const teamText = () => { const m = myTeam(); return !teams().length ? "" : m && m.length ? `Dein Team: ${names(["du", ...m])}` : "Du spielst allein gegen die Teams"; };
+function takeTeams(x) {
+  if (!x || !Array.isArray(x.t) || !Number.isSafeInteger(x.v) || x.v < 1) return; const t = x.t.slice(0, 20).filter(Array.isArray).map(l => l.slice(0, 4).filter(i => typeof i === "string" && i.length <= 20)).filter(l => l.length), mine = JSON.stringify(t), now = JSON.stringify(teams());
+  if (g.tm && (x.v < g.tm.v || (x.v === g.tm.v && mine <= now))) return;
+  g.tm = { v: x.v, t }; if (mine !== now) { toast(t.length ? teamText() : "Die Teams sind aufgelöst"); if (live) setTimeout(() => live && live()); }
+}
+function setTeams(t) { g.tm = { v: ((g.tm && g.tm.v) || 0) + 1, t }; save(); tell(); closeSheet(); toast(t.length ? teamText() : "Die Teams sind aufgelöst"); if (live) live(); }
+// Reihenfolge im Turm: erst Punkte, dann der höchste eigene Stein. Wer nicht gebaut hat, steht hinten.
+const towerRank = () => [...people().keys()].sort((a, b) => { const x = (g.tr || {})[a] || [-1e6, 0], y = (g.tr || {})[b] || [-1e6, 0]; return y[0] - x[0] || y[1] - x[1] || (a < b ? -1 : 1); });
+function teamSheet() {
+  const all = people(), rank = towerRank(), t = pairTeams(rank), idle = rank.filter(id => !((g.tr || {})[id] || [0, 0, 0])[2]).map(id => all.get(id).n);
+  openSheet("team", "Teams für Stadt, Land", h("p", null, "Aus der Turm-Rangliste: Erster mit Letztem, Zweiter mit Vorletztem und so weiter."),
+    h("div", { class: "who teams" }, t.map((l, i) => h("div", { class: "p" }, h("div", { class: "duo" }, l.map(id => avatar(all.get(id).v, "s"))), h("span", null, h("b", null, names(l.map(id => all.get(id).n))), h("small", null, l.map(id => `${rank.indexOf(id) + 1}. im Turm`).join(", ")))))),
+    idle.length > 0 && h("p", { class: "dim small" }, `${names(idle)} ${idle.length > 1 ? "waren" : "war"} im Turm noch nicht dran.`),
+    btn("main", "So spielen", () => setTeams(t)), btn("second", teams().length ? "Teams auflösen" : "Ohne Teams weiter", () => teams().length ? setTeams([]) : closeSheet()));
 }
 
 /* ---------- Schnee, bei der Siegerehrung goldenes Konfetti ---------- */

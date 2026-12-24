@@ -12,4 +12,6 @@ a.deepEqual(L.ranking([{ p: 5 }, { p: 9 }, { p: 9 }]).map(x => x.rank), [1, 1, 3
 for (const bad of ["", "abc", "W10", "%%%", btoa("[1]"), btoa("[2,3]")]) a.equal(L.decode(bad), null);
 const S = (m, o) => L.suggest(m, o, [5, 10, 20]);
 a.equal(S("Spekulatius", ["der spekulatius!"]), 5); a.equal(S("Stollen", ["Spekulatius"]), 10); a.equal(S("Stollen", ["", " "]), 20); a.equal(S("  ", ["x"]), 0); a.equal(S("Glühwein", ["GLÜHWEIN "]), 5);
+const T = n => L.pairTeams([..."ABCDEFG"].slice(0, n)).map(t => t.join("")).join(" ");
+a.equal(T(3), "AC B"); a.equal(T(4), "AD BC"); a.equal(T(5), "AE BDC"); a.equal(T(6), "AF BE CD"); a.equal(T(7), "AG BF CED");
 console.log("ok");
