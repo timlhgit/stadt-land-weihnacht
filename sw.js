@@ -1,7 +1,7 @@
 // Neueste Version zuerst: Die Seite kommt frisch aus dem Netz und nennt ihre Dateien mit Nummer (?v=…).
 // Ohne Netz oder bei sehr langsamem Netz gilt die gespeicherte Fassung. So passen Seite und Dateien immer zusammen.
 // Bei jeder Veröffentlichung V hier und alle ?v= in index.html erhöhen, test.js prüft das.
-const V = 17, CACHE = "slw-" + V, HOME = new URL("./", self.location).pathname;
+const V = 18, CACHE = "slw-" + V, HOME = new URL("./", self.location).pathname;
 const FILES = ["./", ...["style.css", "qrcode.js", "logic.js", "net.js", "avatars.js", "app.js"].map(f => f + "?v=" + V), "manifest.webmanifest", "icon-192.png", "icon.svg", "fonts/young-serif.woff2", "fonts/figtree.woff2"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => e.waitUntil((async () => {

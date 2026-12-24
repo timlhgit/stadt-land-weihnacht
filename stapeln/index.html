@@ -647,13 +647,15 @@ const REC={},lastRec={};let loading=false,tune=null,tuneN=0,tuneAt=0;
 const start0=b=>{const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.03)i++;b.off=Math.max(0,i/b.sampleRate-.002);return b};
 async function load(){if(loading)return;loading=true;
   const set=async(f,pre)=>{const j=await(await fetch('klang/'+f)).json();await Promise.all(Object.entries(j).map(async([k,v])=>{REC[pre+k]=await Promise.all(v.map(q=>ac.decodeAudioData(Uint8Array.from(atob(q),c=>c.charCodeAt(0)).buffer).then(start0)))}))};
-  try{await Promise.all([set('normal.json','n_'),set('geraeusche.json','')]);}catch(e){loading=false}}
+  try{await Promise.all([set('normal.json','n_'),set('geraeusche.json','')]);}catch(e){loading=false}set('perfekt.json','').catch(()=>{})}
 function smp(k,v,at=0,rate=1,max=0){k=crazy()?CRAZY[k]??k:'n_'+(NORMAL[k]??'leicht');if(!ac||S.mute||!REC[k])return;const l=REC[k];let i=Math.random()*l.length|0;if(l.length>1&&i===lastRec[k])i=(i+1)%l.length;lastRec[k]=i;
   const n=ac.createBufferSource(),q=ac.createGain(),t=ac.currentTime+at;n.buffer=l[i];n.playbackRate.value=rate;q.gain.value=v;if(max){q.gain.setValueAtTime(v,t+max*.6);q.gain.linearRampToValueAtTime(.0001,t+max)}n.connect(q).connect(fxB);n.start(t,l[i].off);if(max)n.stop(t+max+.02)}
 const knock=(m,v,at=0,rate=1)=>smp(m,v,at,rate*(.94+Math.random()*.12));
 const bell=()=>knock('klick',.3);
 const chord=()=>knock('klick',.35);
 const strum=(v=.5,rate=1.5)=>smp('gitarre',v,0,crazy()?rate:rate/1.5);
+// Perfekter Treffer: selbst gebauter Klang aus sattem Schlag und warmer Marimba in C-Dur wie das Lied, ohne helle Töne. Mit jeder Serie größer.
+const treffer=n=>{const l=REC['perfekt'+Math.min(3,n)];if(!l){strum();return}if(!ac||S.mute)return;const b=ac.createBufferSource(),v=ac.createGain();b.buffer=l[0];v.gain.value=.9;b.connect(v).connect(fxB);b.start(0,l[0].off)};
 const meow=()=>smp('katze',.35,0,.95+Math.random()*.15);
 const glass=()=>{knock('weg',.6);knock('weg',.35,.14,.85)};
 const SONGS=[['We Wish You','wewishyou',3]]; // Titel, Datei, Runden. „Christmas Theme 2“ von Alexander Nakarada, CC BY 4.0
@@ -756,7 +758,7 @@ function drop(){if(mode!=='swing'||guard>0)return;audio();dropH=height();const b
 function landed(){
   let b=flying;flying=null;b.hitX=b.x;b.perfect=Math.abs(b.x-mark)<=(easy()?19:10);if(out){out=false;smp('klick',.5,.05);say('Licht ist wieder da!');hud()}
   if(b.k==='paket')b=unpack(b);if(b.k==='sekt'&&!b.perfect)b.fizz=.7;
-  if(b.perfect){const n=S.turn.combo+1;puff(b.x,b.b,calm?8:26,'g',190);fx.push({k:'r',x:b.x,y:b.b,vx:0,vy:0,t:.6,T:.6});flash=1;punch=1;stop=calm?0:.1;buzz([12,30,24]);strum(.5,[1.5,1.68,1.89,2][Math.min(3,n-1)])}}
+  if(b.perfect){const n=S.turn.combo+1;puff(b.x,b.b,calm?8:26,'g',190);fx.push({k:'r',x:b.x,y:b.b,vx:0,vy:0,t:.6,T:.6});flash=1;punch=1;stop=calm?0:.1;buzz([12,30,24]);treffer(n)}}
 function settled(){
   flying=null;S.towerH=height();const live=alive(),b=S.turn.checked?null:pieces.findLast(q=>q.k!=='brett'),p=pl();
   if(!S.turn.checked){S.turn.checked=true;

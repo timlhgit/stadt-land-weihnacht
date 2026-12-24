@@ -503,7 +503,7 @@ function openTower() {
   closeSheet(); if (tower) return; let s = null; try { s = JSON.parse(localStorage.getItem(TKEY)); } catch { /* neu anfangen */ }
   if (!s || s.slw !== code || !Array.isArray(s.players)) { const o = s || {}; s = { slw: code, players: [], shame: [], record: 0, tower: null, lives: 3, turn: null, next: null, sabs: {}, last: null, zone: 0, sleigh: 8, mute: !!o.mute || !!store.get("mute", false), fx: o.fx || "normal", music: o.music !== false, song: 0, leise: 3, rot: !!o.rot }; g.tn = {}; }
   seat(s.players); save(); try { localStorage.setItem(TKEY, JSON.stringify(s)); } catch { /* egal */ }
-  const f = h("iframe", { src: "stapeln/index.html", title: "Weihnachts-Stapeln", allow: "autoplay; fullscreen" }), el = h("div", { class: "tower" }, h("div", { class: "top nav" }, iconBtn("back", "Turm verlassen", leaveTower), h("h2", null, "Turm-Runde"), g.phase === "turm" ? btn("ready", "Fertig", towerDone) : h("span", { class: "sp" })), f);
+  const f = h("iframe", { src: "stapeln/index.html?v=" + VERSION, title: "Weihnachts-Stapeln", allow: "autoplay; fullscreen" }), el = h("div", { class: "tower" }, h("div", { class: "top nav" }, iconBtn("back", "Turm verlassen", leaveTower), h("h2", null, "Turm-Runde"), g.phase === "turm" ? btn("ready", "Fertig", towerDone) : h("span", { class: "sp" })), f);
   document.body.append(el); tower = { el, f, n: 0, timer: setInterval(readTower, 1000) }; awake(); tell();
 }
 // Jede Person bekommt genau einen Namen im Turm. Doppelte Namen werden nummeriert. Wer später dazukommt, steht nach dem nächsten Zug in der Liste.
