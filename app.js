@@ -1,6 +1,8 @@
 "use strict";
 (() => {
 const app = document.getElementById("app");
+const VERSION = (document.currentScript?.src.match(/v=(\d+)/) || [])[1] || "";
+if (location.search) history.replaceState(null, "", location.pathname + location.hash); // Rest vom Umstellen auf eine neue Version
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem("slw-" + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem("slw-" + k, JSON.stringify(v)); } catch { /* privater Modus: Spiel läuft ohne Speichern */ } }
@@ -80,7 +82,7 @@ function options() {
   const sw = (label, sub, key) => h("label", { class: "check" }, h("span", null, h("b", null, label), h("small", null, sub)), h("input", { type: "checkbox", checked: !store.get(key, false), onchange: e => { store.set(key, !e.target.checked); if (e.target.checked && key === "mute") sound(0); } }));
   const alone = matchMedia("(display-mode:standalone)").matches || navigator.standalone;
   openSheet("info", "Einstellungen", h("div", { class: "paper" }, sw("Ton", "Glocken bei Start, Stopp und Siegerehrung", "mute"), navigator.vibrate && sw("Vibration", "Leichtes Tippgefühl", "still")),
-    !alone && (installer ? btn("second", "Als App installieren", () => { installer.prompt(); installer = null; closeSheet(); }) : h("p", { class: "dim small" }, "Als App im Vollbild: Tippe im Browser auf „Teilen“ oder das Menü und dann auf „Zum Home-Bildschirm“.")));
+    !alone && (installer ? btn("second", "Als App installieren", () => { installer.prompt(); installer = null; closeSheet(); }) : h("p", { class: "dim small" }, "Als App im Vollbild: Tippe im Browser auf „Teilen“ oder das Menü und dann auf „Zum Home-Bildschirm“.")), VERSION && h("p", { class: "dim small center" }, "Version " + VERSION));
 }
 
 /* ---------- Spiel einrichten: alles auf einer Seite ---------- */
@@ -462,7 +464,7 @@ function menu() {
       item("invite", "Mitspieler einladen", "QR-Code und Link zeigen", () => { openSheet("invite", "Mitspieler einladen", invite(), btn("link", "Zurück zum Menü", menu)); }),
       item("edit", "Punkte korrigieren", g.phase === "write" ? "Geht nach dieser Runde" : anyDone ? "Frühere Runden ansehen und ändern" : "Noch keine Runde gewertet", fixes, g.phase === "write" || !anyDone),
       // Ein Platz für beides, damit „Beenden“ auch auf kleinen Handys sichtbar bleibt
-      canTower() ? item("tower", "Bonusrunde: Turm bauen", "Ein Handy geht reihum, Punkte zählen mit", towerInfo)
+      canTower() ? item("tower", "Turm bauen", "Ein Handy geht reihum, Punkte zählen mit", towerInfo)
         : item("again", "Runde neu starten", running ? "Für alle, mit neuem Buchstaben" : "Geht nur, während eine Runde läuft", () => ask("Runde neu starten?", `Alle Antworten aus Runde ${g.cur + 1} werden gelöscht. Das gilt für alle.`, "Für alle neu starten", () => resetRound(g.cur, ver(g, g.cur) + 1), menu), !running),
       h("div", { class: "pair" }, item("leave", "Verlassen", "Nur für dich", () => leave(menu)),
       item("end", "Beenden", "Für alle", stopAll)));
@@ -479,14 +481,14 @@ function stopAll() {
     !ended && btn("main", "Beenden mit Siegerehrung", finish), btn(ended ? "main" : "second", ended ? "Beenden" : "Ohne Siegerehrung abbrechen", quit), btn("link", "Doch weiterspielen", closeSheet));
 }
 
-/* ---------- Bonusrunde: Weihnachts-Stapeln. Ein Handy geht reihum, die Punkte landen bei allen ---------- */
+/* ---------- Turm: Weihnachts-Stapeln. Ein Handy geht reihum, die Punkte landen bei allen ---------- */
 // Der Turm liegt unverändert in stapeln/. Er bekommt die Namen über seinen eigenen Speicher und gibt die Zahlen über window.stapeln zurück.
 const TKEY = "weihnachts-stapeln-1", canTower = () => ["turm", "door", "final"].includes(g.phase);
 let tower = null;
 const towerToast = () => { const n = towerPoints(); toast(n ? `Turm-Runde: ${n} Bonuspunkte für dich` : "Die Turm-Runde ist vorbei"); if (live) live(); };
 function towerInfo() {
   const busy = mates().find(p => p.tw);
-  openSheet("tower", "Bonusrunde: Turm bauen", h("p", null, busy ? `${busy.n} hat den Turm gerade offen. Baut am besten dort zusammen weiter.` : "Ihr baut gemeinsam einen Turm. Dieses Handy geht reihum, jeder legt drei Teile."),
+  openSheet("tower", "Noch einmal zum Turm", h("p", null, busy ? `${busy.n} hat den Turm gerade offen. Baut am besten dort zusammen weiter.` : "Ihr baut gemeinsam einen Turm. Dieses Handy geht reihum, jeder legt drei Teile."),
     h("ul", { class: "tpts" }, [["+2", "für jedes Teil, das liegen bleibt"], ["+5", "extra für einen perfekten Treffer"], ["−10", "wenn der Turm bei dir umfällt"]].map(x => h("li", null, h("b", { class: "num" }, x[0]), x[1]))),
     btn(busy ? "second" : "main", busy ? "Trotzdem hier bauen" : "Turm bauen", openTower),
     people().size > 2 ? btn("link", teams().length ? "Teams ansehen oder ändern" : "Teams bilden", () => teamSheet()) : btn("link", "Abbrechen", closeSheet));
